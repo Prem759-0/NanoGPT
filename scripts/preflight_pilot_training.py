@@ -36,20 +36,22 @@ if "datasets" in sys.modules:
     if not hasattr(mod, "__file__") or not mod.__file__ or "site-packages" in mod.__file__ or "dist-packages" in mod.__file__:
         del sys.modules["datasets"]
 
-from model import GPTConfig, GPT
+from datasets.chat.quality_gate import check_license_permissibility
 from datasets.chat.tokenizer import SovereignTokenizer
 from datasets.chat.schema import (
-    validate_chat_record,
-    normalize_text,
+    APPROVED_LICENSES,
     PROVENANCE_DETERMINISTIC_CURRICULUM_TEMPLATE,
+    normalize_text,
+    validate_chat_record,
 )
 from datasets.chat.truth_audit import (
-    verify_production_manifest_group,
+    PRODUCTION_PILOT_TARGETS,
     inspect_historical_preflight_discrepancy,
+    iter_jsonl_records,
+    verify_production_manifest_group,
 )
 from training.chat.config_validator import validate_training_config
 from training.chat.dataset import SovereignChatDataset
-from training.chat.readiness_gate import ChatReadinessGate
 from core.policy import validate_production_policy, SovereignPolicyViolationError
 
 
@@ -76,6 +78,7 @@ def run_preflight(
     device_override: str = None
 ) -> Dict[str, Any]:
     from core.policy import assert_production_training_authorized
+    from model import GPTConfig, GPT
     # Centralized Fail-Closed Owner Authorization Barrier
     assert_production_training_authorized("PREFLIGHT TRAINING EXECUTION BLOCKED")
 
@@ -489,9 +492,12 @@ def run_no_training_preflight_audit(
     export_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Executes a strictly read-only, non-training preflight readiness and truth reconciliation audit.
-    Safe when AUTHORIZED_BY_PREM = False: constructs no optimizer, executes no backward pass,
-    writes no checkpoints, and mutates no datasets.
+    Executes a strictly read-only, pure data/config/tokenizer preflight readiness and truth audit.
+    Phase 2.8.1 hardening:
+    - Does NOT call ChatReadinessGate.run_all_checks().
+    - Constructs NO GPT or model instance and executes NO forward passes.
+    - Constructs NO optimizer, runs NO backward pass, and writes NO checkpoints.
+    - Does NOT access torch.cuda or mutate manifests, staging queues, or registries.
     """
     from core.policy import ACTIVE_OWNERSHIP_POLICY, AUTHORIZED_BY_PREM
 
@@ -520,43 +526,134 @@ def run_no_training_preflight_audit(
         test_path=test_p,
         tokenizer_path=tok_p,
         require_scale=True,
+        use_disk_cache=False,
     )
     truth_audit = truth_gate["audit"]
 
-    readiness_gate = ChatReadinessGate(
-        root_dir=base_dir,
-        train_manifest=train_p,
-        val_manifest=val_p,
-        test_manifest=test_p,
-        config_path=abs_cfg_path,
-    ).run_all_checks()
+    # Verify per-record open/sovereign license and explicit non-empty attribution directly
+    license_attr_errors: List[str] = []
+    license_checked_records = 0
+    for split_name, spath in (("train", train_p), ("val", val_p), ("test", test_p)):
+        if not os.path.isfile(spath):
+            license_attr_errors.append(f"Missing {split_name} manifest: {spath}")
+            continue
+        for _, rec, parse_err in iter_jsonl_records(spath):
+            if parse_err is not None or rec is None:
+                license_attr_errors.append(f"[{split_name}] {parse_err}")
+                continue
+            license_checked_records += 1
+            rec_id = rec.get("id", "<unknown>")
+            lic = str(rec.get("license") or "").strip()
+            src_url = str(rec.get("source_url") or "").strip()
+            attr = str(rec.get("attribution") or "").strip()
+            if lic not in APPROVED_LICENSES:
+                license_attr_errors.append(f"[{split_name}:{rec_id}] Disallowed or missing license '{lic}'.")
+            else:
+                ok_lic, lic_err = check_license_permissibility(lic, src_url)
+                if not ok_lic:
+                    license_attr_errors.append(f"[{split_name}:{rec_id}] {lic_err}")
+            if len(attr) < 3:
+                license_attr_errors.append(f"[{split_name}:{rec_id}] Missing attribution text.")
+    license_attr_ok = len(license_attr_errors) == 0
 
+    # Pure tokenizer integrity & vocabulary symmetry check (zero PyTorch model allocation)
     m_cfg = cfg.get("model", {})
     tok = SovereignTokenizer.load(tok_p) if os.path.isfile(tok_p) else None
-    tokenizer_ok = bool(tok and tok.vocab_size == m_cfg.get("vocab_size"))
+    tokenizer_errors: List[str] = []
+    tokenizer_roundtrip_ok = False
+    if tok is None:
+        tokenizer_errors.append(f"Tokenizer file missing: {tok_p}")
+    else:
+        if tok.vocab_size != m_cfg.get("vocab_size"):
+            tokenizer_errors.append(
+                f"Tokenizer vocab_size ({tok.vocab_size}) != config model.vocab_size ({m_cfg.get('vocab_size')})."
+            )
+        sample_probe = "Moon AI sovereign tokenizer readiness verification."
+        encoded = tok.encode_text(sample_probe)
+        decoded = tok.decode(encoded)
+        tokenizer_roundtrip_ok = isinstance(encoded, list) and len(encoded) > 0 and ("Moon" in decoded)
+        if not tokenizer_roundtrip_ok:
+            tokenizer_errors.append("Tokenizer BPE encode/decode symmetry check failed.")
+    tokenizer_ok = len(tokenizer_errors) == 0
 
+    # Pure CPU dataset window & assistant-only loss-masking check across all train/val windows
+    block_size = int(m_cfg.get("block_size", 512) or 512)
     loss_masking_ok = False
-    loss_masking_windows = 0
-    loss_masking_err = None
-    if tok and os.path.isfile(train_p):
+    train_windows_count = 0
+    val_windows_count = 0
+    invalid_windows = 0
+    dataset_window_sup_tokens = 0
+    loss_masking_errors: List[str] = []
+    if tok and os.path.isfile(train_p) and os.path.isfile(val_p):
         try:
-            ds = SovereignChatDataset(train_p, tok, block_size=m_cfg.get("block_size", 512))
-            loss_masking_windows = len(ds)
-            if len(ds) > 0:
-                _, y = ds[0]
-                has_masked = bool((y == -1).any().item())
-                has_active = bool((y >= 0).any().item())
-                pad_leak = bool((y == 1).any().item())
-                loss_masking_ok = has_masked and has_active and not pad_leak
+            train_ds = SovereignChatDataset(train_p, tok, block_size=block_size)
+            val_ds = SovereignChatDataset(val_p, tok, block_size=block_size)
+            train_windows_count = len(train_ds)
+            val_windows_count = len(val_ds)
+            if train_windows_count == 0 or val_windows_count == 0:
+                loss_masking_errors.append(
+                    f"Dataset produced empty windows (train={train_windows_count}, val={val_windows_count})."
+                )
+            for ds_name, ds_obj in (("train", train_ds), ("val", val_ds)):
+                for w_idx in range(len(ds_obj)):
+                    x_w, y_w = ds_obj[w_idx]
+                    shape_ok = tuple(x_w.shape) == (block_size,) and tuple(y_w.shape) == (block_size,)
+                    has_masked = bool((y_w == -1).any().item())
+                    has_active = bool((y_w >= 0).any().item())
+                    pad_leak = bool((y_w == 1).any().item())
+                    if not (shape_ok and has_masked and has_active and not pad_leak):
+                        invalid_windows += 1
+                        loss_masking_errors.append(f"Invalid loss-mask structure in {ds_name} window {w_idx}.")
+                    if ds_name == "train":
+                        dataset_window_sup_tokens += int((y_w >= 0).sum().item())
+            loss_masking_ok = len(loss_masking_errors) == 0
         except Exception as exc:
-            loss_masking_err = str(exc)
+            loss_masking_errors.append(str(exc))
+    else:
+        loss_masking_errors.append("Missing tokenizer, train manifest, or val manifest for dataset window verification.")
+
+    # Pure metadata architecture config vs registry check (zero GPT instantiation)
+    arch_meta_errors: List[str] = []
+    if "PreLayerNorm" not in str(cfg.get("architecture_type", "")):
+        arch_meta_errors.append("Config architecture_type does not declare PreLayerNorm.")
+    if (cfg.get("training") or {}).get("loss_masking") != "assistant_only":
+        arch_meta_errors.append("Config training.loss_masking must be 'assistant_only'.")
+    reg_p = os.path.join(base_dir, "models", "registry.json")
+    if os.path.isfile(reg_p):
+        with open(reg_p, "r", encoding="utf-8") as rf:
+            reg_doc = json.load(rf)
+        chat_track = (reg_doc.get("models") or {}).get("moon-chat-v0") or (reg_doc.get("production_tracks") or {}).get("moon-chat-v0") or {}
+        if "Pre-LayerNorm" not in str(chat_track.get("architecture", "")):
+            arch_meta_errors.append("models/registry.json moon-chat-v0 architecture does not match Pre-LayerNorm.")
+    arch_meta_ok = len(arch_meta_errors) == 0
 
     splits = truth_audit.get("splits", {})
     verified_records = int(truth_audit["qualifying_production_genuine_records"])
     verified_sup_tokens = int(truth_audit["token_stats"]["assistant_supervised_tokens"])
     verified_total_tokens = int(truth_audit["token_stats"]["total_chatml_tokens"])
+    leakage_events = int(truth_audit["cross_split_leakage"].get("total_leakage_events", 0))
+    disallowed_records = int(truth_audit["disallowed_production_records"])
     dataset_status = truth_gate["dataset_status"]
     training_locked = not bool(AUTHORIZED_BY_PREM)
+
+    provenance_clean = (
+        disallowed_records == 0
+        and leakage_events == 0
+        and license_attr_ok
+        and all(
+            k in {"APPROVED", "IMMUTABLE_BASELINE"}
+            for sr in splits.values()
+            for k, v in (sr.get("approval_status_counts") or {}).items()
+            if v > 0
+        )
+    )
+    data_pipeline_structure_passed = bool(
+        cfg_validation.get("valid_config")
+        and tokenizer_ok
+        and loss_masking_ok
+        and provenance_clean
+        and arch_meta_ok
+    )
 
     if not truth_gate["passed"]:
         overall_status = "DATASET_NOT_READY"
@@ -566,14 +663,27 @@ def run_no_training_preflight_audit(
         overall_status = "READY_FOR_AUTHORIZED_PREFLIGHT"
 
     historical = inspect_historical_preflight_discrepancy(base_dir=base_dir)["historical_report"]
+    all_blockers = (
+        list(cfg_validation.get("blockers", []))
+        + list(license_attr_errors)
+        + list(tokenizer_errors)
+        + list(loss_masking_errors)
+        + list(arch_meta_errors)
+        + list(truth_gate.get("blockers", []))
+    )
 
     report: Dict[str, Any] = {
-        "schema_version": "phase_2_8_preflight_readiness_v1",
+        "schema_version": "phase_2_8_1_data_only_preflight_readiness_v2",
+        "audit_mode": "PURE_DATA_ONLY_READINESS_AUDIT",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "no_training_executed": True,
+        "model_instantiated": False,
+        "forward_executed": False,
         "optimizer_constructed": False,
         "backward_executed": False,
         "checkpoint_written": False,
+        "cuda_accessed": False,
+        "chat_readiness_gate_called": False,
         "config_path": os.path.relpath(abs_cfg_path, base_dir).replace("\\", "/"),
         "active_ownership_policy": ACTIVE_OWNERSHIP_POLICY,
         "authorized_by_prem": bool(AUTHORIZED_BY_PREM),
@@ -591,24 +701,76 @@ def run_no_training_preflight_audit(
         "verified_total_chatml_tokens": verified_total_tokens,
         "shortfall": truth_audit["production_readiness"]["shortfall"],
         "cross_split_leakage": truth_audit["cross_split_leakage"],
-        "disallowed_production_records": truth_audit["disallowed_production_records"],
-        "readiness_gate_agreement": {
-            "readiness_gate_status": readiness_gate["status"],
-            "readiness_gate_passed": readiness_gate["passed"],
-            "smoke_test_passed": readiness_gate["smoke_test_passed"],
-            "agrees_not_ready": (not readiness_gate["passed"]) == (not truth_gate["passed"]),
+        "disallowed_production_records": disallowed_records,
+        "data_only_readiness": {
+            "audit_scope": "DATA_CONFIG_TOKENIZER_ONLY",
+            "model_smoke_test_executed": False,
+            "data_pipeline_structure_passed": data_pipeline_structure_passed,
+            "production_scale_targets_met": bool(truth_gate["passed"]),
+            "dataset_status": dataset_status,
+            "targets": dict(PRODUCTION_PILOT_TARGETS),
+            "scale_shortfall": truth_audit["production_readiness"]["shortfall"],
+        },
+        "historical_engineering_smoke_test_context": {
+            "executed_in_no_training_audit": False,
+            "legacy_smoke_test_runner": "training.chat.readiness_gate.ChatReadinessGate.run_all_checks",
+            "note": (
+                "Legacy ChatReadinessGate.run_all_checks() creates a temporary scratch GPT model for a forward-only "
+                "smoke check; Phase 2.8.1 removes that path from --no-training-audit so dataset readiness audits perform "
+                "zero model construction or forward execution."
+            ),
+        },
+        "production_dataset_readiness": {
+            "status": dataset_status,
+            "eligible_for_production_dataset_gate": bool(truth_gate["passed"]),
+            "verified_genuine_records": verified_records,
+            "verified_split_counts": {
+                "train": splits.get("train", {}).get("records_count", 0),
+                "val": splits.get("val", {}).get("records_count", 0),
+                "test": splits.get("test", {}).get("records_count", 0),
+            },
+            "verified_supervised_tokens": verified_sup_tokens,
+            "verified_total_chatml_tokens": verified_total_tokens,
+            "blockers": list(truth_gate.get("blockers", [])),
+        },
+        "owner_authorization": {
+            "active_ownership_policy": ACTIVE_OWNERSHIP_POLICY,
+            "authorized_by_prem": bool(AUTHORIZED_BY_PREM),
+            "training_status": "TRAINING_LOCKED" if training_locked else "AUTHORIZED",
+            "eligible_for_production_training": bool(truth_gate["passed"] and not training_locked),
         },
         "checks": {
             "config_and_t4_vram": cfg_validation,
+            "architecture_metadata_consistency": {
+                "passed": arch_meta_ok,
+                "errors": arch_meta_errors,
+            },
+            "license_and_attribution_compliance": {
+                "passed": license_attr_ok,
+                "records_checked": license_checked_records,
+                "errors": license_attr_errors,
+            },
             "tokenizer_symmetry": {
                 "passed": tokenizer_ok,
                 "vocab_size": tok.vocab_size if tok else 0,
+                "merges_count": len(tok.merges) if tok else 0,
+                "roundtrip_verified": tokenizer_roundtrip_ok,
                 "expected_vocab_size": m_cfg.get("vocab_size"),
+                "errors": tokenizer_errors,
             },
             "loss_masking_dataset_window_check": {
                 "passed": loss_masking_ok,
-                "windows_count": loss_masking_windows,
-                "error": loss_masking_err,
+                "windows_count": train_windows_count,
+                "train_windows_count": train_windows_count,
+                "val_windows_count": val_windows_count,
+                "invalid_windows": invalid_windows,
+                "train_window_supervised_tokens": dataset_window_sup_tokens,
+                "errors": loss_masking_errors,
+            },
+            "cross_split_leakage": {
+                "passed": leakage_events == 0,
+                "total_leakage_events": leakage_events,
+                "details": truth_audit["cross_split_leakage"],
             },
             "production_dataset_truth": {
                 "passed": truth_gate["passed"],
@@ -617,7 +779,7 @@ def run_no_training_preflight_audit(
             },
         },
         "historical_preflight_reconciliation": historical,
-        "blockers": list(cfg_validation.get("blockers", [])) + list(truth_gate.get("blockers", [])),
+        "blockers": all_blockers,
     }
 
     if export_path:
@@ -646,8 +808,9 @@ if __name__ == "__main__":
     if args.no_training_audit:
         res = run_no_training_preflight_audit(config_path=args.config, export_path=args.export)
         print(
-            f"[NoTrainingPreflight] status={res['status']}, dataset_status={res['dataset_status']}, "
-            f"genuine={res['verified_genuine_records']}, supervised_tokens={res['verified_supervised_tokens']}"
+            f"[NoTrainingPreflight] audit_mode={res['audit_mode']}, status={res['status']}, "
+            f"dataset_status={res['dataset_status']}, genuine={res['verified_genuine_records']}, "
+            f"supervised_tokens={res['verified_supervised_tokens']}"
         )
         if args.export:
             print(f"Exported non-training preflight report: {os.path.abspath(args.export)}")

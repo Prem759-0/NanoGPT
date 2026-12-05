@@ -921,6 +921,7 @@ def verify_production_manifest_group(
     min_val_records: int = PRODUCTION_PILOT_TARGETS["min_val_records"],
     min_test_records: int = PRODUCTION_PILOT_TARGETS["min_test_records"],
     min_supervised_tokens: int = PRODUCTION_PILOT_TARGETS["min_supervised_tokens"],
+    use_disk_cache: bool = True,
 ) -> Dict[str, Any]:
     """
     Fail-closed production dataset gate for Moon Chat v0.1+.
@@ -932,7 +933,7 @@ def verify_production_manifest_group(
     if test_path:
         split_paths["test"] = test_path
 
-    report = audit_manifest_group("production_candidate", split_paths, tokenizer=tok)
+    report = audit_manifest_group("production_candidate", split_paths, tokenizer=tok, use_disk_cache=use_disk_cache)
     blockers: List[str] = []
 
     for sname, spath in split_paths.items():

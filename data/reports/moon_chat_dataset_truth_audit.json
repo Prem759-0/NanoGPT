@@ -1,6 +1,6 @@
 {
   "schema_version": "phase_2_7_7_dataset_truth_audit_v1",
-  "generated_at_utc": "2026-12-05T13:37:06.280659+00:00",
+  "generated_at_utc": "2026-12-05T16:22:42.073131+00:00",
   "taxonomy": [
     "HUMAN_AUTHORED_VERIFIED",
     "PUBLIC_SOURCE_VERIFIED",
@@ -1733,7 +1733,7 @@
       "training_status": "TRAINING_LOCKED",
       "verified_genuine_records": 22,
       "verified_supervised_tokens": 7199,
-      "generated_at_utc": "2026-12-05T13:34:47.851567+00:00"
+      "generated_at_utc": "2026-12-05T16:22:07.753498+00:00"
     }
   }
 }

@@ -1,10 +1,15 @@
 {
-  "schema_version": "phase_2_8_preflight_readiness_v1",
-  "generated_at_utc": "2026-12-05T13:34:47.851567+00:00",
+  "schema_version": "phase_2_8_1_data_only_preflight_readiness_v2",
+  "audit_mode": "PURE_DATA_ONLY_READINESS_AUDIT",
+  "generated_at_utc": "2026-12-05T16:22:07.753498+00:00",
   "no_training_executed": true,
+  "model_instantiated": false,
+  "forward_executed": false,
   "optimizer_constructed": false,
   "backward_executed": false,
   "checkpoint_written": false,
+  "cuda_accessed": false,
+  "chat_readiness_gate_called": false,
   "config_path": "training/chat/v0_1_t4_release_config.yaml",
   "active_ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "authorized_by_prem": false,
@@ -52,11 +57,58 @@
     "total_leakage_events": 0
   },
   "disallowed_production_records": 0,
-  "readiness_gate_agreement": {
-    "readiness_gate_status": "ENGINEERING_SMOKE_TEST_ONLY",
-    "readiness_gate_passed": false,
-    "smoke_test_passed": true,
-    "agrees_not_ready": true
+  "data_only_readiness": {
+    "audit_scope": "DATA_CONFIG_TOKENIZER_ONLY",
+    "model_smoke_test_executed": false,
+    "data_pipeline_structure_passed": true,
+    "production_scale_targets_met": false,
+    "dataset_status": "DATASET_NOT_READY",
+    "targets": {
+      "min_total_records": 500,
+      "min_train_records": 400,
+      "min_val_records": 50,
+      "min_test_records": 50,
+      "min_supervised_tokens": 100000,
+      "min_total_tokens": 100000
+    },
+    "scale_shortfall": {
+      "qualifying_records_shortfall": 478,
+      "train_records_shortfall": 382,
+      "val_records_shortfall": 48,
+      "test_records_shortfall": 48,
+      "supervised_tokens_shortfall": 92801,
+      "total_chatml_tokens_shortfall": 90555
+    }
+  },
+  "historical_engineering_smoke_test_context": {
+    "executed_in_no_training_audit": false,
+    "legacy_smoke_test_runner": "training.chat.readiness_gate.ChatReadinessGate.run_all_checks",
+    "note": "Legacy ChatReadinessGate.run_all_checks() creates a temporary scratch GPT model for a forward-only smoke check; Phase 2.8.1 removes that path from --no-training-audit so dataset readiness audits perform zero model construction or forward execution."
+  },
+  "production_dataset_readiness": {
+    "status": "DATASET_NOT_READY",
+    "eligible_for_production_dataset_gate": false,
+    "verified_genuine_records": 22,
+    "verified_split_counts": {
+      "train": 18,
+      "val": 2,
+      "test": 2
+    },
+    "verified_supervised_tokens": 7199,
+    "verified_total_chatml_tokens": 9445,
+    "blockers": [
+      "Insufficient genuine records: 22 < 500",
+      "Insufficient genuine train records: 18 < 400",
+      "Insufficient genuine val records: 2 < 50",
+      "Insufficient genuine test records: 2 < 50",
+      "Insufficient supervised assistant tokens: 7199 < 100000"
+    ]
+  },
+  "owner_authorization": {
+    "active_ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
+    "authorized_by_prem": false,
+    "training_status": "TRAINING_LOCKED",
+    "eligible_for_production_training": false
   },
   "checks": {
     "config_and_t4_vram": {
@@ -97,15 +149,58 @@
       },
       "dataset_gate": null
     },
+    "architecture_metadata_consistency": {
+      "passed": true,
+      "errors": []
+    },
+    "license_and_attribution_compliance": {
+      "passed": true,
+      "records_checked": 22,
+      "errors": []
+    },
     "tokenizer_symmetry": {
       "passed": true,
       "vocab_size": 512,
-      "expected_vocab_size": 512
+      "merges_count": 249,
+      "roundtrip_verified": true,
+      "expected_vocab_size": 512,
+      "errors": []
     },
     "loss_masking_dataset_window_check": {
       "passed": true,
       "windows_count": 20,
-      "error": null
+      "train_windows_count": 20,
+      "val_windows_count": 2,
+      "invalid_windows": 0,
+      "train_window_supervised_tokens": 5825,
+      "errors": []
+    },
+    "cross_split_leakage": {
+      "passed": true,
+      "total_leakage_events": 0,
+      "details": {
+        "sha256_overlap": {
+          "train_val": 0,
+          "train_test": 0,
+          "val_test": 0
+        },
+        "normalized_prompt_overlap": {
+          "train_val": 0,
+          "train_test": 0,
+          "val_test": 0
+        },
+        "normalized_assistant_reply_overlap": {
+          "train_val": 0,
+          "train_test": 0,
+          "val_test": 0
+        },
+        "public_source_url_overlap": {
+          "train_val": 0,
+          "train_test": 0,
+          "val_test": 0
+        },
+        "total_leakage_events": 0
+      }
     },
     "production_dataset_truth": {
       "passed": false,
