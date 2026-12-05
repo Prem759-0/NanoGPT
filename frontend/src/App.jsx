@@ -44,7 +44,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   BarChart3,
-  AlertTriangle
+  AlertTriangle,
+  Globe,
+  Link2
 } from 'lucide-react';
 import './App.css';
 
@@ -87,6 +89,15 @@ const isDocumentIntent = (prompt) => {
   if (p.startsWith('/doc') || p.startsWith('/pdf') || p.startsWith('/docx') || p.startsWith('/xlsx') || p.startsWith('/pptx') || p.startsWith('/slide')) return true;
   if (/\b(?:generate|create|make|export|build)\s+(?:a\s+|an\s+)?(?:pdf|word|docx|excel|spreadsheet|xlsx|powerpoint|presentation|pptx|document|slides)\b/i.test(ql)) return true;
   if (/\b(?:pdf|word\s+doc|excel\s+sheet|powerpoint\s+presentation|slideshow)\s+for\b/i.test(ql)) return true;
+  return false;
+};
+
+const isWebOrYoutubeIntent = (prompt) => {
+  const p = (prompt || '').trim();
+  const ql = p.toLowerCase();
+  if (p.startsWith('/read') || p.startsWith('/web') || p.startsWith('/youtube') || p.startsWith('/yt')) return true;
+  if (/https?:\/\/[^\s<>"'`]+/i.test(p)) return true;
+  if (/\b(?:youtube\.com|youtu\.be)\//i.test(ql)) return true;
   return false;
 };
 
@@ -275,6 +286,21 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
   const [docContent, setDocContent] = useState('Sovereign offline AI foundation developed by Prem Gaikwad. Full document generation and parsing capabilities in pure Python.');
   const [docLoading, setDocLoading] = useState(false);
   const [docResult, setDocResult] = useState(null);
+  const [showWebModal, setShowWebModal] = useState(false);
+  const [webModalTab, setWebModalTab] = useState('url');
+  const [webUrlInput, setWebUrlInput] = useState('');
+  const [webQuestionInput, setWebQuestionInput] = useState('');
+  const [webMode, setWebMode] = useState('summary');
+  const [webLoading, setWebLoading] = useState(false);
+  const [webResult, setWebResult] = useState(null);
+  const [webError, setWebError] = useState(null);
+  const [ytUrlInput, setYtUrlInput] = useState('');
+  const [ytLanguageInput, setYtLanguageInput] = useState('');
+  const [ytQuestionInput, setYtQuestionInput] = useState('');
+  const [ytMode, setYtMode] = useState('summary');
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytResult, setYtResult] = useState(null);
+  const [ytError, setYtError] = useState(null);
 
   // Auto-check 24/7 Cloud Engine status on load & periodic ping
   const checkGpuHealth = async (targetUrl = null) => {
@@ -826,6 +852,120 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     }
   };
 
+  // Safe HTTP/HTTPS link guard to prevent javascript:/data: XSS injection in rendered links
+  const safeExternalHref = (rawUrl) => {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (/^https?:\/\/[^\s<>"'`]+$/i.test(trimmed)) return trimmed;
+    return null;
+  };
+
+  const formatDuration = (totalSeconds) => {
+    const secs = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    const hrs = Math.floor(secs / 3600);
+    const mins = Math.floor((secs % 3600) / 60);
+    const rem = secs % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(rem)}` : `${mins}:${pad(rem)}`;
+  };
+
+  const handleReadWebUrl = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const targetUrl = webUrlInput.trim();
+    if (!targetUrl || webLoading) return;
+    setWebLoading(true);
+    setWebError(null);
+    setWebResult(null);
+    try {
+      const q = webQuestionInput.trim();
+      const res = await apiFetch('/api/web/read-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
+        body: JSON.stringify({
+          url: targetUrl,
+          question: q || null,
+          mode: q ? 'qa' : webMode
+        })
+      });
+      if (!res.ok) {
+        let detail = `Request failed (${res.status})`;
+        try {
+          const errJson = await res.json();
+          if (errJson.detail) detail = typeof errJson.detail === 'string' ? errJson.detail : JSON.stringify(errJson.detail);
+        } catch {}
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      setWebResult(data);
+    } catch (err) {
+      setWebError(err.message || 'Failed to read public webpage.');
+    } finally {
+      setWebLoading(false);
+    }
+  };
+
+  const handleReadYoutube = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const targetUrl = ytUrlInput.trim();
+    if (!targetUrl || ytLoading) return;
+    setYtLoading(true);
+    setYtError(null);
+    setYtResult(null);
+    try {
+      const q = ytQuestionInput.trim();
+      const lang = ytLanguageInput.trim();
+      const res = await apiFetch('/api/web/read-youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
+        body: JSON.stringify({
+          url: targetUrl,
+          language: lang || null,
+          question: q || null,
+          mode: q ? 'qa' : ytMode,
+          include_transcript: true
+        })
+      });
+      if (!res.ok) {
+        let detail = `Request failed (${res.status})`;
+        try {
+          const errJson = await res.json();
+          if (errJson.detail) detail = typeof errJson.detail === 'string' ? errJson.detail : JSON.stringify(errJson.detail);
+        } catch {}
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      setYtResult(data);
+    } catch (err) {
+      setYtError(err.message || 'Failed to retrieve YouTube transcript.');
+    } finally {
+      setYtLoading(false);
+    }
+  };
+
+  const pushWebResultToChat = (promptLabel, answerText, verifiedSourceUrl, statusCode, modelLabel) => {
+    const cleanSource = safeExternalHref(verifiedSourceUrl);
+    const nowIso = new Date().toISOString();
+    const userMsg = { role: 'user', content: promptLabel, timestamp: nowIso };
+    const assistantMsg = {
+      role: 'assistant',
+      content: answerText,
+      meta: {
+        model_name: modelLabel,
+        engine_type: 'web_retrieval',
+        is_web_retrieval: true,
+        provenance_status: `WEB_RETRIEVAL_${statusCode || 'UNKNOWN'}`,
+        sources: cleanSource ? [cleanSource] : []
+      },
+      timestamp: nowIso
+    };
+    const nextMsgs = [...messages, userMsg, assistantMsg];
+    setMessages(nextMsgs);
+    if (currentSessionId) {
+      try { localStorage.setItem(`moon_msgs_${currentSessionId}`, JSON.stringify(nextMsgs)); } catch {}
+    }
+    setShowWebModal(false);
+  };
+
   // Send Prompt to AI (supports direct call or form submission)
   const handleSubmit = async (e, directPrompt = null) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -874,8 +1014,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     const isCodeQuery = prompt.toLowerCase().includes('game') || prompt.toLowerCase().includes('code') || prompt.toLowerCase().includes('write') || prompt.startsWith('/code');
     const tokenBudget = isCodeQuery ? 400 : 160;
 
-    // Multimodal commands (images, videos, and documents) are synthesized directly by Moon AI Sovereign Core
-    const isMultimodal = isImageGenerationIntent(prompt) || isVideoGenerationIntent(prompt) || isDocumentIntent(prompt);
+    // Multimodal & Web Retrieval commands bypass direct customGpu URLs and hit Moon Sovereign Core
+    const hasPriorWebUrl = messages.slice(-6).some(m => /https?:\/\/[^\s<>"'`]+/i.test(m.content || ''));
+    const isWebFollowup = hasPriorWebUrl && /\b(?:what|why|how|when|who|where|summarize|explain|quote|timestamp|mention|say|said|article|page|video|transcript|source)\b/i.test(prompt);
+    const isMultimodal = isImageGenerationIntent(prompt) || isVideoGenerationIntent(prompt) || isDocumentIntent(prompt) || isWebOrYoutubeIntent(prompt) || activeModel === 'moon-web' || isWebFollowup;
 
     // Grok Mode Persona Injection (only for pure text/reasoning queries, never multimodal)
     let outgoingMessage = prompt;
@@ -981,7 +1123,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               if (data.latency_ms) meta.latency_ms = data.latency_ms;
               if (data.device) meta.device = data.device;
               if (data.tokens_generated) meta.tokens = data.tokens_generated;
-              if (data.device) meta.device = data.device;
+              if (data.engine_type) meta.engine_type = data.engine_type;
+              if (typeof data.is_web_retrieval === 'boolean') meta.is_web_retrieval = data.is_web_retrieval;
+              if (data.provenance_status) meta.provenance_status = data.provenance_status;
+              if (Array.isArray(data.sources)) meta.sources = data.sources;
               if (data.session_id && data.session_id !== activeSessionId) {
                 activeSessionId = data.session_id;
                 setCurrentSessionId(data.session_id);
@@ -1024,6 +1169,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
           const localData = await localRes.json();
           replyText = localData.reply;
           if (localData.model_name) meta.model_name = localData.model_name;
+          if (localData.engine_type) meta.engine_type = localData.engine_type;
+          if (typeof localData.is_web_retrieval === 'boolean') meta.is_web_retrieval = localData.is_web_retrieval;
+          if (localData.provenance_status) meta.provenance_status = localData.provenance_status;
+          if (Array.isArray(localData.sources)) meta.sources = localData.sources;
           success = true;
         }
       }
@@ -1671,6 +1820,17 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               <span>{gpuStatus.checking ? 'Connecting...' : (customGpuUrl && gpuStatus.online ? `🟢 Custom GPU (${gpuStatus.device})` : '🟢 Moon AI 24/7 Cloud Active')}</span>
             </button>
 
+            {/* Public Web URL & YouTube Transcript Reader Trigger */}
+            <button
+              type="button"
+              className="grok-btn-ghost web-reader-pill"
+              onClick={() => setShowWebModal(true)}
+              title="Read public webpage URLs or YouTube video transcripts safely via Moon Web"
+            >
+              <Globe size={14} />
+              <span>Web & YouTube</span>
+            </button>
+
             {/* Live Read-Only Dataset Progress Trigger */}
             <button
               type="button"
@@ -1771,6 +1931,36 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                     )}
                     <div className={msg.role === 'user' ? 'grok-bubble-user' : 'grok-bubble-assistant'}>
                       {renderMessageContent(msg.content, i)}
+
+                      {msg.role === 'assistant' && msg.meta?.is_web_retrieval && (
+                        <div className="moon-web-citation-bar">
+                          <span className="moon-web-status-tag">
+                            <Globe size={11} />
+                            <span>{msg.meta.provenance_status || 'WEB_RETRIEVAL'}</span>
+                          </span>
+                          <span className="moon-web-status-tag">Untrusted External Evidence</span>
+                          {String(msg.meta.model_name || '').toLowerCase().includes('youtube') && (
+                            <span className="moon-web-status-tag">Transcript-Only (Frames Not Watched)</span>
+                          )}
+                          {(msg.meta.sources || []).map((src, sIdx) => {
+                            const href = safeExternalHref(src);
+                            if (!href) return null;
+                            return (
+                              <a
+                                key={`src-${i}-${sIdx}`}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="moon-web-source-link"
+                                title={href}
+                              >
+                                <ExternalLink size={11} />
+                                <span>{href.length > 52 ? `${href.slice(0, 49)}...` : href}</span>
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       {msg.role === 'assistant' && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
@@ -1917,6 +2107,16 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   >
                     <FileText size={13} />
                     <span>Document</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="toolbar-pill"
+                    onClick={() => setShowWebModal(true)}
+                    title="Moon Web Reader: Fetch & analyze a public website URL or YouTube transcript"
+                  >
+                    <Globe size={13} />
+                    <span>Web / YT</span>
                   </button>
 
                   <button
@@ -2451,6 +2651,373 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   </>
                 );
               })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Moon Web Intelligence Modal (Phase 2.9.1: Public URL & YouTube Transcript Reader) */}
+      {showWebModal && (
+        <div className="gpu-modal-overlay" onClick={() => setShowWebModal(false)}>
+          <div className="gpu-modal-card" onClick={e => e.stopPropagation()} style={{ maxWidth: 680 }}>
+            <div className="gpu-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Globe size={18} color="#38bdf8" />
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>Moon Web Intelligence — Public URL & YouTube Reader</h3>
+              </div>
+              <button className="grok-btn-ghost" onClick={() => setShowWebModal(false)} style={{ padding: '4px' }}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="gpu-modal-body" style={{ maxHeight: '78vh', overflowY: 'auto' }}>
+              <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)', fontSize: '0.78rem', color: '#cbd5e1', marginBottom: 14 }}>
+                <strong>Scope & Security Notice:</strong> Retrieved web text and YouTube transcripts are treated strictly as untrusted external data via SSRF-safe IP-pinned HTTP. Login walls, paywalls, and CAPTCHAs are never bypassed. YouTube mode reads text captions/transcripts only — video frames are not watched.
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 16 }}>
+                <button
+                  type="button"
+                  className="grok-btn-ghost"
+                  onClick={() => setWebModalTab('url')}
+                  style={{
+                    justifyContent: 'center',
+                    padding: '9px 12px',
+                    borderColor: webModalTab === 'url' ? '#38bdf8' : '#27272a',
+                    background: webModalTab === 'url' ? 'rgba(56, 189, 248, 0.14)' : '#09090b',
+                    color: webModalTab === 'url' ? '#7dd3fc' : '#a1a1aa',
+                    fontWeight: 600
+                  }}
+                >
+                  <Link2 size={14} />
+                  <span>Website URL Reader</span>
+                </button>
+                <button
+                  type="button"
+                  className="grok-btn-ghost"
+                  onClick={() => setWebModalTab('youtube')}
+                  style={{
+                    justifyContent: 'center',
+                    padding: '9px 12px',
+                    borderColor: webModalTab === 'youtube' ? '#ef4444' : '#27272a',
+                    background: webModalTab === 'youtube' ? 'rgba(239, 68, 68, 0.14)' : '#09090b',
+                    color: webModalTab === 'youtube' ? '#fca5a5' : '#a1a1aa',
+                    fontWeight: 600
+                  }}
+                >
+                  <Video size={14} />
+                  <span>YouTube Transcript Reader</span>
+                </button>
+              </div>
+
+              {webModalTab === 'url' && (
+                <form onSubmit={handleReadWebUrl}>
+                  <div style={{ marginBottom: 12 }}>
+                    <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                      Public Webpage URL (HTTP / HTTPS)
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://en.wikipedia.org/wiki/Python_(programming_language)"
+                      value={webUrlInput}
+                      onChange={e => setWebUrlInput(e.target.value)}
+                      required
+                      style={{ width: '100%', padding: '9px 12px', fontSize: '0.84rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 10, marginBottom: 12 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                        Mode
+                      </label>
+                      <select
+                        value={webMode}
+                        onChange={e => setWebMode(e.target.value)}
+                        style={{ width: '100%', padding: '8px 10px', fontSize: '0.82rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                      >
+                        <option value="summary">Summary</option>
+                        <option value="key_points">Key Points</option>
+                        <option value="qa">Q&A</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                        Optional Question about Page
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Leave blank for summary, or ask a question about this page..."
+                        value={webQuestionInput}
+                        onChange={e => setWebQuestionInput(e.target.value)}
+                        style={{ width: '100%', padding: '8px 12px', fontSize: '0.84rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 14 }}>
+                    <button type="submit" className="grok-btn-primary" disabled={webLoading || !webUrlInput.trim()}>
+                      <Globe size={14} />
+                      <span>{webLoading ? 'Fetching & Extracting...' : 'Read Public URL'}</span>
+                    </button>
+                  </div>
+
+                  {webError && (
+                    <div style={{ padding: '10px 12px', borderRadius: 6, background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fca5a5', fontSize: '0.8rem', marginBottom: 12 }}>
+                      {webError}
+                    </div>
+                  )}
+
+                  {webResult && (
+                    <div className="moon-web-result-card">
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 10 }}>
+                        <span className="moon-web-status-tag">Status: {webResult.retrieval_status}</span>
+                        <span className="moon-web-status-tag">Type: {webResult.source_type}</span>
+                        {webResult.domain && <span className="moon-web-status-tag">{webResult.domain}</span>}
+                        {webResult.publication_date && <span className="moon-web-status-tag">Published: {webResult.publication_date}</span>}
+                        {webResult.truncated && <span className="moon-web-status-tag">Truncated ({webResult.content_length_chars} chars)</span>}
+                      </div>
+
+                      {webResult.title && (
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#f8fafc', marginBottom: 6 }}>
+                          {webResult.title}
+                        </div>
+                      )}
+
+                      {safeExternalHref(webResult.final_url || webResult.source_url) && (
+                        <div style={{ marginBottom: 10 }}>
+                          <a
+                            href={safeExternalHref(webResult.final_url || webResult.source_url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="moon-web-source-link"
+                          >
+                            <ExternalLink size={12} />
+                            <span>{webResult.final_url || webResult.source_url}</span>
+                          </a>
+                        </div>
+                      )}
+
+                      {webResult.injection_warnings && webResult.injection_warnings.length > 0 && (
+                        <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fcd34d', fontSize: '0.76rem', marginBottom: 10 }}>
+                          <strong>Prompt-Injection Guards Triggered:</strong> {webResult.injection_warnings.join('; ')}
+                        </div>
+                      )}
+
+                      {webResult.warnings && webResult.warnings.length > 0 && (
+                        <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginBottom: 8 }}>
+                          Notes: {webResult.warnings.join(' | ')}
+                        </div>
+                      )}
+
+                      <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.83rem', lineHeight: 1.55, color: '#e2e8f0', background: '#09090b', padding: 10, borderRadius: 6, border: '1px solid #1e293b', marginBottom: 10 }}>
+                        {webResult.summary_or_answer}
+                      </div>
+
+                      {webResult.extracted_content && (
+                        <details style={{ marginBottom: 10 }}>
+                          <summary style={{ cursor: 'pointer', fontSize: '0.76rem', color: '#7dd3fc' }}>
+                            Inspect Untrusted Extracted Text ({webResult.content_length_chars} chars)
+                          </summary>
+                          <pre style={{ maxHeight: 180, overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: '0.74rem', color: '#94a3b8', background: '#020617', padding: 10, borderRadius: 6, marginTop: 6 }}>
+                            {webResult.extracted_content}
+                          </pre>
+                        </details>
+                      )}
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="grok-btn-ghost"
+                          onClick={() => pushWebResultToChat(
+                            webQuestionInput.trim() ? `Read ${webUrlInput.trim()} and answer: ${webQuestionInput.trim()}` : `Summarize ${webUrlInput.trim()}`,
+                            webResult.summary_or_answer,
+                            webResult.retrieval_status === 'ACCESSIBLE' ? (webResult.final_url || webResult.source_url) : null,
+                            webResult.retrieval_status,
+                            'Moon Web — URL Content Reader'
+                          )}
+                        >
+                          <Plus size={13} />
+                          <span>Send Grounded Result to Chat</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              )}
+
+              {webModalTab === 'youtube' && (
+                <form onSubmit={handleReadYoutube}>
+                  <div style={{ marginBottom: 12 }}>
+                    <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                      Public YouTube Video URL (watch, youtu.be, shorts, embed)
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://www.youtube.com/watch?v=jNQXAC9IVRw"
+                      value={ytUrlInput}
+                      onChange={e => setYtUrlInput(e.target.value)}
+                      required
+                      style={{ width: '100%', padding: '9px 12px', fontSize: '0.84rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '120px 130px 1fr', gap: 10, marginBottom: 12 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                        Language
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="auto (e.g. en)"
+                        value={ytLanguageInput}
+                        onChange={e => setYtLanguageInput(e.target.value)}
+                        style={{ width: '100%', padding: '8px 10px', fontSize: '0.82rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                        Mode
+                      </label>
+                      <select
+                        value={ytMode}
+                        onChange={e => setYtMode(e.target.value)}
+                        style={{ width: '100%', padding: '8px 10px', fontSize: '0.82rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                      >
+                        <option value="summary">Summary</option>
+                        <option value="key_points">Key Points</option>
+                        <option value="qa">Q&A</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase' }}>
+                        Optional Question about Video
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ask about what was said in the transcript..."
+                        value={ytQuestionInput}
+                        onChange={e => setYtQuestionInput(e.target.value)}
+                        style={{ width: '100%', padding: '8px 12px', fontSize: '0.84rem', background: '#09090b', color: '#fff', border: '1px solid #27272a', borderRadius: 6 }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 14 }}>
+                    <button type="submit" className="grok-btn-primary" disabled={ytLoading || !ytUrlInput.trim()}>
+                      <Video size={14} />
+                      <span>{ytLoading ? 'Fetching Transcript...' : 'Read YouTube Transcript'}</span>
+                    </button>
+                  </div>
+
+                  {ytError && (
+                    <div style={{ padding: '10px 12px', borderRadius: 6, background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fca5a5', fontSize: '0.8rem', marginBottom: 12 }}>
+                      {ytError}
+                    </div>
+                  )}
+
+                  {ytResult && (
+                    <div className="moon-web-result-card">
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 10 }}>
+                        <span className="moon-web-status-tag">Status: {ytResult.retrieval_status}</span>
+                        {ytResult.selected_language && (
+                          <span className="moon-web-status-tag">
+                            {ytResult.is_auto_generated ? 'Auto-Generated Captions (ASR)' : 'Manual Captions'} · {ytResult.selected_language}
+                          </span>
+                        )}
+                        {ytResult.is_translated && (
+                          <span className="moon-web-status-tag">Translated from {ytResult.original_language || 'source'}</span>
+                        )}
+                        {ytResult.duration_seconds != null && (
+                          <span className="moon-web-status-tag">Duration: {formatDuration(ytResult.duration_seconds)}</span>
+                        )}
+                        {ytResult.start_seconds != null && (
+                          <span className="moon-web-status-tag">Timestamp Focus: {formatDuration(ytResult.start_seconds)}</span>
+                        )}
+                        <span className="moon-web-status-tag">Transcript-Only (Frames Not Watched)</span>
+                      </div>
+
+                      {ytResult.title && (
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#f8fafc', marginBottom: 4 }}>
+                          {ytResult.title}
+                        </div>
+                      )}
+                      {ytResult.channel && (
+                        <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: 6 }}>
+                          Channel: {ytResult.channel}
+                        </div>
+                      )}
+
+                      {safeExternalHref(ytResult.canonical_url) && (
+                        <div style={{ marginBottom: 10 }}>
+                          <a
+                            href={safeExternalHref(ytResult.canonical_url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="moon-web-source-link"
+                          >
+                            <ExternalLink size={12} />
+                            <span>{ytResult.canonical_url}</span>
+                          </a>
+                        </div>
+                      )}
+
+                      {ytResult.available_languages && ytResult.available_languages.length > 0 && (
+                        <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: 8 }}>
+                          Available caption languages: {ytResult.available_languages.map(langItem => (
+                            typeof langItem === 'string'
+                              ? langItem
+                              : `${langItem.language_code || langItem.name || 'unknown'}${langItem.is_auto_generated ? ' (ASR)' : ' (Manual)'}`
+                          )).join(', ')}
+                        </div>
+                      )}
+
+                      {ytResult.warnings && ytResult.warnings.length > 0 && (
+                        <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fcd34d', fontSize: '0.76rem', marginBottom: 10 }}>
+                          {ytResult.warnings.join(' | ')}
+                        </div>
+                      )}
+
+                      <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.83rem', lineHeight: 1.55, color: '#e2e8f0', background: '#09090b', padding: 10, borderRadius: 6, border: '1px solid #1e293b', marginBottom: 10 }}>
+                        {ytResult.summary_or_answer}
+                      </div>
+
+                      {ytResult.transcript_segments && ytResult.transcript_segments.length > 0 && (
+                        <details open style={{ marginBottom: 10 }}>
+                          <summary style={{ cursor: 'pointer', fontSize: '0.76rem', color: '#7dd3fc', marginBottom: 6 }}>
+                            Timestamped Transcript ({ytResult.transcript_segments.length} segments)
+                          </summary>
+                          <div style={{ maxHeight: 210, overflowY: 'auto', background: '#020617', padding: 8, borderRadius: 6, border: '1px solid #1e293b' }}>
+                            {ytResult.transcript_segments.map((seg, idx) => (
+                              <div key={`yt-seg-${idx}`} className="moon-yt-seg-row">
+                                <span className="moon-yt-ts">[{seg.timestamp}]</span>
+                                <span className="moon-yt-text">{seg.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="grok-btn-ghost"
+                          onClick={() => pushWebResultToChat(
+                            ytQuestionInput.trim() ? `Read YouTube ${ytUrlInput.trim()} and answer: ${ytQuestionInput.trim()}` : `Summarize YouTube ${ytUrlInput.trim()}`,
+                            ytResult.summary_or_answer,
+                            ytResult.retrieval_status === 'ACCESSIBLE' ? ytResult.canonical_url : null,
+                            ytResult.retrieval_status,
+                            'Moon Web — YouTube Transcript Reader'
+                          )}
+                        >
+                          <Plus size={13} />
+                          <span>Send Grounded Transcript to Chat</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              )}
             </div>
           </div>
         </div>

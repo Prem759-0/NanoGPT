@@ -63,33 +63,38 @@ Moon AI is designed as a unified, autonomous, multimodal intelligence platform c
 
 ### 3. Moon Web Intelligence
 - **Role:** Real-time web discovery, live-source comprehension, and objective fact verification.
-- **Crucial Architectural Principle:** **Browsing itself is a tool system connected to Moon, NOT a separate foundation model.** Moon's own foundation model acts as the reasoning engine that decides when external information is needed.
-- **Key Capabilities:**
-  - **Web Search & Discovery:** Autonomous query formulation and multi-engine result discovery.
-  - **URL Reading & Ingestion:** Direct opening and parsing of user-provided URLs.
-  - **Content Extraction Layer:** Clean article extraction, stripping boilerplate, ads, and navigation clutter from accessible pages.
-  - **Community Discussion Ingestion:** Reading accessible Reddit posts and top public discussions for qualitative sentiment and troubleshooting precedent.
-  - **Multi-Source Research & Synthesis:** Corroborating facts across independent publications to reconcile conflicting claims.
-  - **Official-Source & Claim Verification:** Pinning claims to primary government, scientific, or corporate documentation.
-  - **Source Citations & Clickable References:** Every factual assertion derived from the web retains an explicit source citation and clickable markdown URL (`[Source](url)`).
-  - **Current Information Retrieval:** Real-time retrieval of live events, documentation updates, and fresh data past training cutoffs.
-  - **PDF, Article & Online Documentation Parsing:** Ingestion of technical manuals, API references, and open-access scientific publications.
-  - **Resilience & Fallback Handling:** Graceful, transparent error reporting when pages are inaccessible, paywalled, or gated.
-  - **Prompt-Injection Defense for Untrusted Content:** Strict security boundary treating all retrieved web content as **untrusted data**. Retrieved text is quarantined in isolated prompt blocks and never permitted to override Moon's core system prompts, user instructions, or sovereign safety policies.
+- **Crucial Architectural Principle:** **Browsing itself is a tool system connected to Moon, NOT a separate foundation model.**
+- **Current Milestone Status (Phase 2.9.1 — Working URL & YouTube Content Reader Vertical Slice):**
+  - **Implemented & Wired End-to-End:**
+    - **SSRF & Network Isolation Layer:** `core/tools/web/ssrf_guard.py` and `core/tools/web/client.py` (IPv4/IPv6 CIDR blacklists, DNS pinning against rebinding, strict redirect validation up to 3 hops, TLS verification, 2 MB stream cap, connect/read timeouts, bounded `get()` and `post_json()`).
+    - **Untrusted Content Prompt-Injection Boundary:** `core/tools/web/prompt_guard.py` (`wrap_untrusted_content`, `sanitize_untrusted_text`, `<untrusted_external_content>` isolation, delimiter spoofing neutralization).
+    - **Website URL Reading & Content Extraction:** `core/tools/web/extractor.py` (`WebPageReader` pure-Python HTML DOM extraction stripping scripts/nav/footer/ads, plain text/markdown/JSON/CSV/XML/RSS + basic uncompressed literal-text PDF extraction, 16,000-char limit, paywall/login/empty-SPA detection).
+    - **YouTube Transcript & Metadata Reader:** `core/tools/web/youtube.py` (`YouTubeReader` extracting captions/transcripts via SSRF-safe InnerTube ANDROID JSON + HTML fallback & XML TimedText parser without downloading full video files or bypassing login/DRM, reporting manual vs auto-generated ASR, languages, timestamps, and incomplete flags).
+    - **Model-Independent Grounded Synthesis & Backend API:** `core/tools/web/grounded_answer.py`, `POST /api/web/read-url`, `POST /api/web/read-youtube`, and URL/YouTube intent handling in `POST /api/chat`, plus React UI panel/citations (`frontend/src/App.jsx`).
+  - **Not Yet Implemented (Deferred beyond Phase 2.9.1):**
+    - General Web Search (`search.py`), autonomous multi-source query planning/discovery, Reddit thread ingestion (`reddit.py`), autonomous multi-step Research Agent synthesis, and trained neural model tool-calling (`MODEL_NOT_READY` / `AUTHORIZED_BY_PREM = False`).
+  - **Known Provider & Technical Limitations:**
+    - Static HTTP retrieval only — JavaScript-rendered SPAs execute zero JS and return `EXTRACTION_EMPTY`.
+    - Paywalls, login gates, CAPTCHAs, and age/private restrictions are never bypassed (`PAYWALL_OR_GATED` / `LOGIN_REQUIRED`).
+    - YouTube reader interprets text captions/transcripts only — video frames are **not** watched; videos with disabled, private, age-gated, or rate-limited captions report explicit unavailability rather than guessing.
+    - Compressed PDF object streams or scanned image-only PDFs may return empty extracted text.
 - **Architectural Flow:**
   ```
-  User Query ──► Moon Model (Evaluates Need for External Knowledge)
-                     │
-                     ├─► [Search/Browser Tool] (Fetches Live Pages/URLs)
-                     │        │
-                     │        ▼
-                     │   [Content Extraction Layer] (Strips Boilerplate & Redacts Injections)
-                     │        │
-                     ▼        ▼
-                 Moon Model (Interprets Extracted Text as Untrusted Data)
-                     │
-                     ▼
-                 Synthesized Response with Clickable URLs & Verified Citations
+  User URL / Prompt ──► FastAPI / Moon Chat Intent Router (or Web Modal)
+                             │
+                             ├─► [SafeHTTPClient] (SSRF Guard + DNS Pinning + 2MB Cap)
+                             │        │
+                             │        ▼
+                             │   [Extractor / YouTube Reader] (No JS Execution, Timestamped Captions)
+                             │        │
+                             │        ▼
+                             │   [Prompt Guard] (<untrusted_external_content> Sanitization)
+                             │        │
+                             ▼        ▼
+                         Grounded Citation Synthesizer (Distinguishes Facts vs Interpretation)
+                             │
+                             ▼
+                         Response with Clickable Verified Source URLs & Honest Failure Reporting
   ```
 
 ### 4. Moon Code
@@ -159,10 +164,10 @@ Phase 2.6 (Current)   Phase 2.7             Phase 3.0             Phase 3.5
    - Mutual exclusivity of `dry_run` and `smoke_test`.
    - Defense-in-depth optimizer barrier blocking unauthorized execution.
    - 501+ automated regression and security tests passing.
-2. **Phase 2.7 (Web Intelligence & Agentic Foundation):**
-   - Connect Moon Web Intelligence tool pipeline to Moon Chat.
-   - Implement untrusted content extraction and prompt-injection defense layers.
-   - Integrate persistent Moon Memory into local user storage.
+2. **Phase 2.7 / 2.9.1 (Web Intelligence Foundation & Vertical Slice):**
+   - **Phase 2.7 (Completed):** Anti-SSRF URL/DNS-pinning guard (`ssrf_guard.py`) and hardened streaming `SafeHTTPClient` (`client.py`).
+   - **Phase 2.9.1 (Completed — URL & YouTube Vertical Slice):** Pure-Python website `WebPageReader` (`extractor.py`), `YouTubeReader` transcript/caption reader (`youtube.py`), `<untrusted_external_content>` prompt-injection sanitizer (`prompt_guard.py`), grounded answer synthesizer (`grounded_answer.py`), FastAPI endpoints (`/api/web/read-url`, `/api/web/read-youtube`, `/api/chat`), and React modal + citations UI.
+   - **Remaining Future Scope (Not Implemented Yet):** Web search (`search.py`), Reddit reader (`reddit.py`), multi-source research synthesizer, and autonomous neural-model tool invocation after authorized training.
 3. **Phase 3.0 (Sovereign Pre-Training Pilot):**
    - Authorized launch of 25.7M Moon Foundation Model from pure random Gaussian scratch on authenticated T4 GPU.
    - Full evaluation suite execution and validation against independent baselines.

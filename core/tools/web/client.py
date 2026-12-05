@@ -14,6 +14,7 @@ Restricted HTTP Client for Moon Web Intelligence:
 7. Structured, honest status reporting (FetchResult).
 """
 
+import json
 import socket
 import time
 from dataclasses import dataclass, field
@@ -528,65 +529,9 @@ class SafeHTTPClient:
                     except ValueError:
                         pass  # Non-integer Content-Length, proceed to stream limit check
 
-                # 9. Stream Response Body with Hard Cap
-                chunks: List[bytes] = []
-                total_bytes = 0
-                chunk_size = 16384  # 16 KB chunks
-
-                try:
-                    while True:
-                        chunk = response.read(chunk_size)
-                        if not chunk:
-                            break
-                        total_bytes += len(chunk)
-                        if total_bytes > self.max_response_size:
-                            duration_ms = (time.time() - start_time) * 1000
-                            return FetchResult(
-                                status=FetchStatus.PAYLOAD_TOO_LARGE,
-                                status_code=status_code,
-                                url=url,
-                                final_url=current_url,
-                                content_type=mime_type,
-                                headers=raw_headers,
-                                ip_address=pinned_ip,
-                                redirect_history=redirect_history,
-                                error_message=(
-                                    f"Streamed response exceeded maximum permitted limit of "
-                                    f"{self.max_response_size} bytes (2 MB). Stream terminated."
-                                ),
-                                duration_ms=duration_ms,
-                            )
-                        chunks.append(chunk)
-                except (ReadTimeoutError, socket.timeout) as e:
-                    duration_ms = (time.time() - start_time) * 1000
-                    return FetchResult(
-                        status=FetchStatus.TIMEOUT,
-                        status_code=status_code,
-                        url=url,
-                        final_url=current_url,
-                        content_type=mime_type,
-                        headers=raw_headers,
-                        ip_address=pinned_ip,
-                        redirect_history=redirect_history,
-                        error_message=f"Read timeout while streaming body: {e}",
-                        duration_ms=duration_ms,
-                    )
-                except Exception as e:
-                    duration_ms = (time.time() - start_time) * 1000
-                    return FetchResult(
-                        status=FetchStatus.NETWORK_ERROR,
-                        status_code=status_code,
-                        url=url,
-                        final_url=current_url,
-                        content_type=mime_type,
-                        headers=raw_headers,
-                        ip_address=pinned_ip,
-                        redirect_history=redirect_history,
-                        error_message=f"Error reading response stream: {e}",
-                        duration_ms=duration_ms,
-                    )
-
-                raw_body = b"".join(chunks)
+                raw_body = self._read_bounded_body(response)
+                if isinstance(raw_body, FetchResult):
+                    return raw_body
 
                 # 10. Decode Text Content Safely
                 try:
@@ -623,3 +568,233 @@ class SafeHTTPClient:
                         pool.close()
                     except Exception:
                         pass
+
+    def _read_bounded_body(self, response: Any) -> Union[bytes, FetchResult]:
+        """Reads response stream in 16 KB chunks enforcing self.max_response_size."""
+        chunks: List[bytes] = []
+        total_bytes = 0
+        chunk_size = 16384
+        try:
+            while True:
+                chunk = response.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > self.max_response_size:
+                    return FetchResult(
+                        status=FetchStatus.PAYLOAD_TOO_LARGE,
+                        status_code=getattr(response, "status", None),
+                        url="",
+                        final_url="",
+                        error_message=(
+                            f"Streamed response exceeded maximum permitted limit of "
+                            f"{self.max_response_size} bytes. Stream terminated."
+                        ),
+                    )
+                chunks.append(chunk)
+            return b"".join(chunks)
+        except (ConnectTimeoutError, ReadTimeoutError, socket.timeout) as e:
+            return FetchResult(
+                status=FetchStatus.TIMEOUT,
+                status_code=getattr(response, "status", None),
+                url="",
+                final_url="",
+                error_message=f"Read timeout while streaming body: {e}",
+            )
+        except Exception as e:
+            return FetchResult(
+                status=FetchStatus.NETWORK_ERROR,
+                status_code=getattr(response, "status", None),
+                url="",
+                final_url="",
+                error_message=f"Error reading response stream: {e}",
+            )
+
+    def post_json(
+        self,
+        url: str,
+        json_body: Dict[str, Any],
+        custom_headers: Optional[Dict[str, str]] = None,
+    ) -> FetchResult:
+        """
+        Executes a strict SSRF-validated, IP-pinned HTTP POST with JSON payload
+        (no automatic POST redirects, hard streaming cap, isolated from proxies).
+        """
+        start_time = time.time()
+        try:
+            validated: ValidatedURL = validate_url(url, socket_resolver=self.socket_resolver)
+        except SSRFSecurityError as e:
+            return FetchResult(
+                status=FetchStatus.BLOCKED_SSRF,
+                status_code=None,
+                url=url,
+                final_url=url,
+                error_message=str(e),
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+        except Exception as e:
+            return FetchResult(
+                status=FetchStatus.NETWORK_ERROR,
+                status_code=None,
+                url=url,
+                final_url=url,
+                error_message=f"URL validation error: {e}",
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+
+        pinned_ip = validated.primary_ip
+        if custom_headers:
+            for k, v in custom_headers.items():
+                if any(c in str(k) or c in str(v) for c in ("\r", "\n", "\0")):
+                    return FetchResult(
+                        status=FetchStatus.NETWORK_ERROR,
+                        status_code=None,
+                        url=url,
+                        final_url=url,
+                        ip_address=pinned_ip,
+                        error_message=f"Custom header contains illegal control characters: '{k}'",
+                        duration_ms=(time.time() - start_time) * 1000,
+                    )
+
+        host_val = (
+            f"[{validated.hostname}]"
+            if (":" in validated.hostname and not validated.hostname.startswith("["))
+            else validated.hostname
+        )
+        headers: Dict[str, str] = {
+            "Host": host_val if (validated.port in (80, 443)) else f"{host_val}:{validated.port}",
+            "User-Agent": self.user_agent,
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/plain;q=0.9",
+            "Connection": "close",
+        }
+        if custom_headers:
+            for k, v in custom_headers.items():
+                if str(k).lower() not in ("host", "proxy-authorization", "content-type"):
+                    headers[str(k)] = str(v)
+
+        payload_bytes = json.dumps(json_body).encode("utf-8")
+        request_path = f"{validated.path}?{validated.query}" if validated.query else validated.path
+        pool = None
+        response = None
+        try:
+            pool = self._create_pinned_pool(
+                scheme=validated.scheme,
+                pinned_ip=pinned_ip,
+                port=validated.port,
+                server_hostname=validated.hostname,
+            )
+            response = pool.request(
+                "POST",
+                request_path,
+                body=payload_bytes,
+                headers=headers,
+                preload_content=False,
+            )
+            status_code = response.status
+            raw_headers = {str(k): str(v) for k, v in response.headers.items()}
+            if status_code in (401, 403, 404, 410, 429) or status_code >= 500 or status_code in (301, 302, 303, 307, 308):
+                status_map = {
+                    401: FetchStatus.LOGIN_REQUIRED,
+                    403: FetchStatus.ACCESS_DENIED,
+                    404: FetchStatus.NOT_FOUND,
+                    410: FetchStatus.NOT_FOUND,
+                    429: FetchStatus.RATE_LIMITED,
+                }
+                mapped = status_map.get(status_code, FetchStatus.SERVER_ERROR if status_code >= 500 else FetchStatus.REDIRECT_LOOP)
+                return FetchResult(
+                    status=mapped,
+                    status_code=status_code,
+                    url=url,
+                    final_url=url,
+                    headers=raw_headers,
+                    ip_address=pinned_ip,
+                    error_message=f"HTTP {status_code} on POST request.",
+                    duration_ms=(time.time() - start_time) * 1000,
+                )
+
+            mime_type, charset = self._parse_content_type(
+                response.headers.get("Content-Type") or response.headers.get("content-type")
+            )
+            if mime_type not in self.allowed_content_types:
+                return FetchResult(
+                    status=FetchStatus.UNSUPPORTED_CONTENT_TYPE,
+                    status_code=status_code,
+                    url=url,
+                    final_url=url,
+                    content_type=mime_type,
+                    headers=raw_headers,
+                    ip_address=pinned_ip,
+                    error_message=f"Unsupported POST Content-Type '{mime_type}'.",
+                    duration_ms=(time.time() - start_time) * 1000,
+                )
+
+            raw_body = self._read_bounded_body(response)
+            if isinstance(raw_body, FetchResult):
+                raw_body.url = url
+                raw_body.final_url = url
+                raw_body.content_type = mime_type
+                raw_body.headers = raw_headers
+                raw_body.ip_address = pinned_ip
+                raw_body.duration_ms = (time.time() - start_time) * 1000
+                return raw_body
+
+            try:
+                decoded = raw_body.decode(charset, errors="replace")
+            except (LookupError, UnicodeDecodeError):
+                decoded = raw_body.decode("utf-8", errors="replace")
+
+            return FetchResult(
+                status=FetchStatus.SUCCESS,
+                status_code=status_code,
+                url=url,
+                final_url=url,
+                content_text=decoded,
+                raw_bytes=raw_body,
+                content_type=mime_type,
+                headers=raw_headers,
+                ip_address=pinned_ip,
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+        except (ConnectTimeoutError, ReadTimeoutError) as e:
+            return FetchResult(
+                status=FetchStatus.TIMEOUT,
+                status_code=None,
+                url=url,
+                final_url=url,
+                ip_address=pinned_ip,
+                error_message=f"POST timed out: {e}",
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+        except Urllib3SSLError as e:
+            return FetchResult(
+                status=FetchStatus.SSL_ERROR,
+                status_code=None,
+                url=url,
+                final_url=url,
+                ip_address=pinned_ip,
+                error_message=f"TLS/SSL verification failed on POST: {e}",
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+        except (HTTPError, OSError) as e:
+            return FetchResult(
+                status=FetchStatus.NETWORK_ERROR,
+                status_code=None,
+                url=url,
+                final_url=url,
+                ip_address=pinned_ip,
+                error_message=f"Network error on POST: {e}",
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+        finally:
+            if response is not None:
+                try:
+                    response.close()
+                    response.release_conn()
+                except Exception:
+                    pass
+            if pool is not None:
+                try:
+                    pool.close()
+                except Exception:
+                    pass

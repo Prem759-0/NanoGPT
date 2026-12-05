@@ -1302,3 +1302,83 @@
 .spin-icon {
   animation: spin 1s linear infinite;
 }
+
+/* Phase 2.9.1 Moon Web URL & YouTube Reader */
+.web-reader-pill {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #38bdf8;
+}
+
+.moon-web-citation-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #27272a;
+}
+
+.moon-web-status-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.moon-web-status-tag.tag-ok {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.moon-web-status-tag.tag-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.moon-web-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: #38bdf8;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.moon-web-source-link:hover {
+  text-decoration: underline;
+}
+
+.moon-web-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.moon-yt-seg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #121215;
+  font-size: 0.76rem;
+}
+
+.moon-yt-ts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: monospace;
+  color: #38bdf8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.moon-yt-text {
+  color: #e4e4e7;
+  line-height: 1.4;
+}

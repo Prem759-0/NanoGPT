@@ -15,7 +15,15 @@ from webapp.schemas import (
     AddMemoryRequest, SelfTrainRequest,
     DocumentGenRequest, DocumentGenResponse, DocumentParseRequest, DocumentParseResponse,
     MultimodalDispatchRequest, MultimodalDispatchResponse,
-    SandboxExecuteRequest, SandboxExecuteResponse, DatasetProgressResponse
+    SandboxExecuteRequest, SandboxExecuteResponse, DatasetProgressResponse,
+    WebReadRequest, WebReadResponse, YouTubeReadRequest, YouTubeReadResponse, YouTubeSegmentItem,
+)
+from core.tools.web import (
+    ALLOWED_YOUTUBE_HOSTS,
+    WebPageReader,
+    YouTubeReader,
+    answer_from_web_result,
+    answer_from_youtube_result,
 )
 from webapp.model_service import ModelService, ModelNotTrainedException
 from webapp.image_service import ImageService
@@ -52,6 +60,47 @@ multimodal_coordinator = MoonMultimodalCoordinator(
     code_service=code_service,
     document_engine=document_engine
 )
+web_page_reader = WebPageReader()
+youtube_reader = YouTubeReader()
+
+
+def _extract_web_or_youtube_intent(clean_msg: str, history: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Extracts explicit URL / /web / /youtube command or session URL follow-up intent."""
+    import re
+    import urllib.parse
+
+    stripped = re.sub(r"^\[Grok[^\]]*\]:\s*", "", clean_msg, flags=re.I).strip()
+    is_explicit_cmd = bool(re.match(r"^/(?:web|read|youtube)\b", stripped, re.I))
+    body_text = re.sub(r"^/(?:web|read|youtube)\s*", "", stripped, flags=re.I).strip()
+
+    url_match = re.search(r"https?://[^\s<>\"')\]]+", body_text, re.I)
+    if url_match:
+        raw_url = url_match.group(0).rstrip(".,;!?)")
+        question_part = (body_text[:url_match.start()] + " " + body_text[url_match.end():]).strip()
+        host = (urllib.parse.urlsplit(raw_url).hostname or "").lower()
+        is_yt = host in ALLOWED_YOUTUBE_HOSTS or bool(re.match(r"^/youtube\b", stripped, re.I))
+        return {"url": raw_url, "question": question_part or None, "is_youtube": is_yt}
+
+    if is_explicit_cmd and body_text:
+        parts = body_text.split()
+        return {"url": parts[0], "question": " ".join(parts[1:]) or None, "is_youtube": stripped.lower().startswith("/youtube")}
+
+    low = body_text.lower()
+    followup_markers = (
+        "the video", "this video", "that video", "the transcript", "that transcript",
+        "the article", "this article", "that page", "this page", "that website", "that url", "that link",
+    )
+    if any(marker in low for marker in followup_markers):
+        for prev in reversed(history):
+            if prev.get("role") == "assistant" and isinstance(prev.get("meta"), dict):
+                prev_url = prev["meta"].get("source_url")
+                if prev_url:
+                    return {
+                        "url": prev_url,
+                        "question": body_text,
+                        "is_youtube": prev["meta"].get("source_type") == "youtube_video",
+                    }
+    return None
 
 
 @asynccontextmanager
@@ -455,6 +504,66 @@ def chat(request: ChatRequest, req: Request):
             provenance_status="PROCEDURAL_VIDEO_ENGINE",
             sources=[]
         )
+
+    # 2.5 Moon Web Intelligence Vertical Slice (Phase 2.9.1: Public URL & YouTube Reader)
+    web_intent = _extract_web_or_youtube_intent(clean_msg, history)
+    if web_intent is not None:
+        target_url = web_intent["url"]
+        web_question = web_intent.get("question")
+        if web_intent["is_youtube"]:
+            yt_res = youtube_reader.read_video(target_url)
+            reply = answer_from_youtube_result(yt_res, question=web_question)
+            ok_sources = [yt_res.canonical_url] if yt_res.is_accessible else []
+            db.add_message(session_id, "assistant", reply, meta={
+                "feature": "web_retrieval",
+                "source_type": "youtube_video",
+                "source_url": yt_res.canonical_url or target_url,
+                "retrieval_status": yt_res.status,
+            })
+            return ChatResponse(
+                reply=reply,
+                model_name="Moon Web — YouTube Transcript Reader (Untrusted Evidence)",
+                prompt_length=len(clean_msg),
+                tokens_generated=0,
+                device="Local SSRF-Safe HTTP Client",
+                session_id=session_id,
+                engine_type="web_retrieval",
+                model_id="moon-web",
+                model_status="READY",
+                is_neural_generation=False,
+                is_deterministic_utility=False,
+                is_web_retrieval=True,
+                checkpoint_verified=False,
+                provenance_status=f"WEB_RETRIEVAL_{yt_res.status}",
+                sources=ok_sources,
+            )
+        else:
+            page_res = web_page_reader.read_url(target_url)
+            reply = answer_from_web_result(page_res, question=web_question)
+            ok_sources = [page_res.final_url] if page_res.is_accessible else []
+            db.add_message(session_id, "assistant", reply, meta={
+                "feature": "web_retrieval",
+                "source_type": page_res.source_type,
+                "source_url": page_res.final_url or target_url,
+                "retrieval_status": page_res.status,
+            })
+            return ChatResponse(
+                reply=reply,
+                model_name="Moon Web — URL Content Reader (Untrusted Evidence)",
+                prompt_length=len(clean_msg),
+                tokens_generated=0,
+                device="Local SSRF-Safe HTTP Client",
+                session_id=session_id,
+                engine_type="web_retrieval",
+                model_id="moon-web",
+                model_status="READY",
+                is_neural_generation=False,
+                is_deterministic_utility=False,
+                is_web_retrieval=True,
+                checkpoint_verified=False,
+                provenance_status=f"WEB_RETRIEVAL_{page_res.status}",
+                sources=ok_sources,
+            )
 
     # 3. Snake Game Intent & Multi-Turn Continuation Check
     hist_text = " ".join([m.get("content", "").lower() for m in history[-8:]])
@@ -1011,6 +1120,88 @@ def multimodal_dispatch_endpoint(request: MultimodalDispatchRequest):
         reply=res.get("reply", ""),
         artifacts=res.get("artifacts", []),
         result=res.get("result")
+    )
+
+
+# --- Phase 2.9.1 Moon Web URL & YouTube Reader Endpoints ---
+@app.post("/api/web/read-url", response_model=WebReadResponse)
+def read_web_url_endpoint(request: WebReadRequest):
+    """
+    Retrieves and extracts readable content from a public HTTP/HTTPS URL using
+    Moon's Anti-SSRF IP-pinned HTTP client, treats text strictly as untrusted data,
+    and returns grounded summary/key-points/Q&A with explicit source citation.
+    """
+    res = web_page_reader.read_url(request.url, max_chars=request.max_chars)
+    answer = answer_from_web_result(res, question=request.question, mode=request.mode)
+    return WebReadResponse(
+        source_url=res.source_url,
+        final_url=res.final_url,
+        canonical_url=res.canonical_url,
+        domain=res.domain,
+        source_type=res.source_type,
+        title=res.title,
+        publication_date=res.publication_date,
+        author=res.author,
+        site_name=res.site_name,
+        extracted_content=res.content_text,
+        headings=res.headings,
+        excerpt=res.excerpt,
+        content_length_chars=res.content_length_chars,
+        truncated=res.truncated,
+        summary_or_answer=answer,
+        retrieval_status=res.status,
+        retrieval_method=res.retrieval_method,
+        http_status_code=res.http_status_code,
+        accessed_at_utc=res.accessed_at_utc,
+        untrusted_content_wrapped=True,
+        warnings=res.warnings,
+        injection_warnings=res.injection_warnings,
+        error_message=res.error_message,
+        metadata=res.metadata,
+    )
+
+
+@app.post("/api/web/read-youtube", response_model=YouTubeReadResponse)
+def read_youtube_endpoint(request: YouTubeReadRequest):
+    """
+    Retrieves metadata and timestamped captions/transcripts from a public YouTube
+    video URL without downloading video media files, preserving languages/timestamps
+    and grounding answers strictly in retrieved caption text.
+    """
+    res = youtube_reader.read_video(request.url, preferred_language=request.language)
+    answer = answer_from_youtube_result(res, question=request.question, mode=request.mode)
+    seg_items = (
+        [YouTubeSegmentItem(**seg.to_dict()) for seg in res.segments]
+        if request.include_transcript
+        else []
+    )
+    return YouTubeReadResponse(
+        source_url=res.source_url,
+        canonical_url=res.canonical_url,
+        video_id=res.video_id,
+        source_type="youtube_video",
+        title=res.title,
+        channel=res.channel,
+        duration_seconds=res.duration_seconds,
+        start_seconds=res.start_seconds,
+        extracted_transcript=res.transcript_text if request.include_transcript else "",
+        transcript_segments=seg_items,
+        available_languages=res.available_languages,
+        selected_language=res.selected_language,
+        original_language=res.original_language,
+        is_auto_generated=res.is_auto_generated,
+        is_translated=res.is_translated,
+        is_incomplete=res.is_incomplete,
+        truncated=res.truncated,
+        summary_or_answer=answer,
+        retrieval_status=res.status,
+        retrieval_method=res.retrieval_method,
+        accessed_at_utc=res.accessed_at_utc,
+        untrusted_content_wrapped=True,
+        warnings=res.warnings,
+        injection_warnings=res.injection_warnings,
+        error_message=res.error_message,
+        metadata=res.metadata,
     )
 
 # Mount React dist and static files

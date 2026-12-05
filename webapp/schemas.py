@@ -271,3 +271,82 @@ class DatasetProgressResponse(BaseModel):
     historical_preflight_discrepancy: Dict[str, Any]
     preflight_reconciliation: Dict[str, Any]
     manifests: Dict[str, Any]
+
+
+# --- Phase 2.9.1 Moon Web URL & YouTube Reader Schemas ---
+class WebReadRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048, description="Public http/https URL to retrieve and read")
+    question: Optional[str] = Field(default=None, max_length=2000, description="Optional question, summary instruction, or analysis prompt")
+    mode: str = Field(default="summary", description="Analysis mode: 'summary', 'key_points', 'explain', or 'qa'")
+    max_chars: int = Field(default=16000, ge=500, le=16000)
+
+
+class WebReadResponse(BaseModel):
+    source_url: str
+    final_url: str
+    canonical_url: Optional[str] = None
+    domain: str = ""
+    source_type: str = "webpage"
+    title: str = ""
+    publication_date: Optional[str] = None
+    author: Optional[str] = None
+    site_name: Optional[str] = None
+    extracted_content: str = ""
+    headings: List[str] = Field(default_factory=list)
+    excerpt: str = ""
+    content_length_chars: int = 0
+    truncated: bool = False
+    summary_or_answer: str = ""
+    retrieval_status: str
+    retrieval_method: str
+    http_status_code: Optional[int] = None
+    accessed_at_utc: str = ""
+    untrusted_content_wrapped: bool = True
+    warnings: List[str] = Field(default_factory=list)
+    injection_warnings: List[str] = Field(default_factory=list)
+    error_message: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class YouTubeReadRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048, description="Public YouTube video URL (watch, youtu.be, shorts, embed)")
+    question: Optional[str] = Field(default=None, max_length=2000, description="Optional question or analysis prompt grounded in the transcript")
+    mode: str = Field(default="summary", description="Analysis mode: 'summary', 'key_points', 'explain', or 'qa'")
+    language: Optional[str] = Field(default=None, max_length=16, description="Preferred ISO caption language code (e.g. 'en', 'hi', 'es')")
+    include_transcript: bool = Field(default=True, description="Whether to return full timestamped transcript text and segments")
+
+
+class YouTubeSegmentItem(BaseModel):
+    start_sec: float
+    duration_sec: float
+    timestamp: str
+    text: str
+
+
+class YouTubeReadResponse(BaseModel):
+    source_url: str
+    canonical_url: str
+    video_id: str = ""
+    source_type: str = "youtube_video"
+    title: str = ""
+    channel: Optional[str] = None
+    duration_seconds: Optional[int] = None
+    start_seconds: Optional[int] = None
+    extracted_transcript: str = ""
+    transcript_segments: List[YouTubeSegmentItem] = Field(default_factory=list)
+    available_languages: List[Dict[str, Any]] = Field(default_factory=list)
+    selected_language: Optional[str] = None
+    original_language: Optional[str] = None
+    is_auto_generated: Optional[bool] = None
+    is_translated: bool = False
+    is_incomplete: bool = False
+    truncated: bool = False
+    summary_or_answer: str = ""
+    retrieval_status: str
+    retrieval_method: str
+    accessed_at_utc: str = ""
+    untrusted_content_wrapped: bool = True
+    warnings: List[str] = Field(default_factory=list)
+    injection_warnings: List[str] = Field(default_factory=list)
+    error_message: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
