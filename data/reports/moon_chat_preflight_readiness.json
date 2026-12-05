@@ -1,11 +1,11 @@
 {
   "schema_version": "phase_2_8_preflight_readiness_v1",
-  "generated_at_utc": "2026-12-05T11:02:49.943715+00:00",
+  "generated_at_utc": "2026-12-05T13:34:47.851567+00:00",
   "no_training_executed": true,
   "optimizer_constructed": false,
   "backward_executed": false,
   "checkpoint_written": false,
-  "config_path": "training\\chat\\v0_1_t4_release_config.yaml",
+  "config_path": "training/chat/v0_1_t4_release_config.yaml",
   "active_ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "authorized_by_prem": false,
   "training_status": "TRAINING_LOCKED",

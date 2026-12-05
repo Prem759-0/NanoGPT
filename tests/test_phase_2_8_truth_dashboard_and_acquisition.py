@@ -413,11 +413,17 @@ class TestPhase28TruthReconciliationAndDashboard(unittest.TestCase):
         selected_cats = {cat for _, cat, _ in missing_topics}
         self.assertTrue({"general_knowledge", "python", "javascript", "html_css", "web_development"}.issubset(selected_cats))
 
-        # Repository source_registry.json passes SHA-256 and license integrity check
+        # Repository source_registry.json passes SHA-256 and license integrity check.
+        # Note: datasets/sources/raw_cache/ is gitignored in CI checkouts, so cached artifacts
+        # are 20 when local cache is present and 0 on clean CI clones while registry stays valid.
         reg_check = verify_source_registry_integrity()
         self.assertTrue(reg_check["valid"], f"Repository source registry invalid: {reg_check['errors']}")
         self.assertEqual(reg_check["sources_checked"], 20)
-        self.assertEqual(reg_check["verified_cached_artifacts"], 20)
+        raw_cache_dir = os.path.join(PROJECT_ROOT, "datasets", "sources", "raw_cache")
+        if os.path.isdir(raw_cache_dir) and len(os.listdir(raw_cache_dir)) > 0:
+            self.assertEqual(reg_check["verified_cached_artifacts"], 20)
+        else:
+            self.assertEqual(reg_check["verified_cached_artifacts"], 0)
 
         # Staging local permitted source lands strictly as PENDING_REVIEW and catches SHA tampering
         with tempfile.TemporaryDirectory() as tmp:
@@ -450,6 +456,19 @@ class TestPhase28TruthReconciliationAndDashboard(unittest.TestCase):
 
             audit_ok = verify_source_registry_integrity(registry_path=reg_path, base_dir=tmp)
             self.assertTrue(audit_ok["valid"])
+
+            # Verify cached artifact SHA mismatch fails integrity verification
+            with open(reg_path, "r", encoding="utf-8") as rf:
+                reg_doc = json.load(rf)
+            reg_doc["sources"]["local_python_notes"]["raw_cache_relpath"] = "python_ref.txt"
+            with open(reg_path, "w", encoding="utf-8") as wf:
+                json.dump(reg_doc, wf, indent=2)
+            self.assertEqual(verify_source_registry_integrity(registry_path=reg_path, base_dir=tmp)["verified_cached_artifacts"], 1)
+
+            with open(src_txt, "w", encoding="utf-8") as f:
+                f.write("Tampered contents after checksum registration.")
+            audit_tampered = verify_source_registry_integrity(registry_path=reg_path, base_dir=tmp)
+            self.assertFalse(audit_tampered["valid"])
 
     def test_10_frontend_wires_live_dashboard_without_mocks_and_zero_checkpoints_written(self):
         app_jsx_path = os.path.join(PROJECT_ROOT, "frontend", "src", "App.jsx")

@@ -574,7 +574,7 @@ def run_no_training_preflight_audit(
         "optimizer_constructed": False,
         "backward_executed": False,
         "checkpoint_written": False,
-        "config_path": os.path.relpath(abs_cfg_path, base_dir),
+        "config_path": os.path.relpath(abs_cfg_path, base_dir).replace("\\", "/"),
         "active_ownership_policy": ACTIVE_OWNERSHIP_POLICY,
         "authorized_by_prem": bool(AUTHORIZED_BY_PREM),
         "training_status": "TRAINING_LOCKED" if training_locked else "AUTHORIZED",

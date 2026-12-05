@@ -1,6 +1,6 @@
 {
   "schema_version": "phase_2_7_7_dataset_truth_audit_v1",
-  "generated_at_utc": "2026-12-05T11:02:52.491272+00:00",
+  "generated_at_utc": "2026-12-05T13:37:06.280659+00:00",
   "taxonomy": [
     "HUMAN_AUTHORED_VERIFIED",
     "PUBLIC_SOURCE_VERIFIED",
@@ -1644,35 +1644,35 @@
     "quarantined_teacher_data": {
       "exists": true,
       "path": "datasets/manifests/quarantined_teacher_data.jsonl",
-      "sha256": "2a9a5929bc3aac4dec8666f02f16fc3dbeb7e1663eeade664f863250a8404f39",
-      "records_count": 129,
+      "sha256": "fd80d75ad7808c339aa310ce246b92c4ec40b67c8b436e9ac31b733f534dcce7",
+      "records_count": 132,
       "malformed_lines": 0,
       "unique_sha256_records": 4,
-      "duplicate_sha256_count": 125,
+      "duplicate_sha256_count": 128,
       "unique_prompts": 4,
       "unique_first_assistant_replies": 4,
       "repeated_answer_templates_count": 3,
-      "max_answer_template_repetition": 48,
+      "max_answer_template_repetition": 49,
       "taxonomy_counts": {
         "HUMAN_AUTHORED_VERIFIED": 0,
         "PUBLIC_SOURCE_VERIFIED": 0,
         "DETERMINISTIC_TEMPLATE": 0,
-        "SYNTHETIC_FIXTURE": 81,
-        "AI_GENERATED": 48,
+        "SYNTHETIC_FIXTURE": 83,
+        "AI_GENERATED": 49,
         "UNVERIFIED": 0
       },
       "raw_provenance_counts": {
-        "teacher_distillation_mock_mock-teacher-v1": 80,
-        "teacher_distillation_mock_mock-v1": 49
+        "teacher_distillation_mock_mock-teacher-v1": 82,
+        "teacher_distillation_mock_mock-v1": 50
       },
       "license_counts": {
-        "CC-BY-4.0": 129
+        "CC-BY-4.0": 132
       },
       "approval_status_counts": {
-        "MISSING_UNAPPROVED": 129
+        "MISSING_UNAPPROVED": 132
       },
       "category_counts_raw": {
-        "uncategorized": 129
+        "uncategorized": 132
       },
       "category_counts_13_targets": {
         "general_knowledge": 0,
@@ -1690,19 +1690,19 @@
         "helpful_conversational": 0
       },
       "external_http_url_count": 0,
-      "local_template_url_count": 129,
+      "local_template_url_count": 132,
       "valid_attribution_count": 0,
       "qualifying_production_genuine_records": 0,
       "token_stats": {
-        "total_chatml_tokens": 11527,
-        "user_content_tokens": 2121,
-        "assistant_content_tokens": 6534,
-        "assistant_supervised_tokens": 7624,
-        "avg_tokens_per_record": 89.36,
+        "total_chatml_tokens": 11802,
+        "user_content_tokens": 2171,
+        "assistant_content_tokens": 6692,
+        "assistant_supervised_tokens": 7808,
+        "avg_tokens_per_record": 89.41,
         "min_tokens_per_record": 54,
         "max_tokens_per_record": 116,
         "block_size": 512,
-        "total_windows": 129
+        "total_windows": 132
       }
     }
   },
@@ -1733,7 +1733,7 @@
       "training_status": "TRAINING_LOCKED",
       "verified_genuine_records": 22,
       "verified_supervised_tokens": 7199,
-      "generated_at_utc": "2026-12-05T11:02:49.943715+00:00"
+      "generated_at_utc": "2026-12-05T13:34:47.851567+00:00"
     }
   }
 }
