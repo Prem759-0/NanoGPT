@@ -1,6 +1,6 @@
 {
   "schema_version": "phase_2_7_7_dataset_truth_audit_v1",
-  "generated_at_utc": "2026-11-28T18:18:07.314718+00:00",
+  "generated_at_utc": "2026-12-05T11:02:52.491272+00:00",
   "taxonomy": [
     "HUMAN_AUTHORED_VERIFIED",
     "PUBLIC_SOURCE_VERIFIED",
@@ -1644,35 +1644,35 @@
     "quarantined_teacher_data": {
       "exists": true,
       "path": "datasets/manifests/quarantined_teacher_data.jsonl",
-      "sha256": "febcd9dccf0496985218a3f6c5517d0b352fa241700dc30580b6fb702d69198f",
-      "records_count": 126,
+      "sha256": "2a9a5929bc3aac4dec8666f02f16fc3dbeb7e1663eeade664f863250a8404f39",
+      "records_count": 129,
       "malformed_lines": 0,
       "unique_sha256_records": 4,
-      "duplicate_sha256_count": 122,
+      "duplicate_sha256_count": 125,
       "unique_prompts": 4,
       "unique_first_assistant_replies": 4,
       "repeated_answer_templates_count": 3,
-      "max_answer_template_repetition": 47,
+      "max_answer_template_repetition": 48,
       "taxonomy_counts": {
         "HUMAN_AUTHORED_VERIFIED": 0,
         "PUBLIC_SOURCE_VERIFIED": 0,
         "DETERMINISTIC_TEMPLATE": 0,
-        "SYNTHETIC_FIXTURE": 79,
-        "AI_GENERATED": 47,
+        "SYNTHETIC_FIXTURE": 81,
+        "AI_GENERATED": 48,
         "UNVERIFIED": 0
       },
       "raw_provenance_counts": {
-        "teacher_distillation_mock_mock-teacher-v1": 78,
-        "teacher_distillation_mock_mock-v1": 48
+        "teacher_distillation_mock_mock-teacher-v1": 80,
+        "teacher_distillation_mock_mock-v1": 49
       },
       "license_counts": {
-        "CC-BY-4.0": 126
+        "CC-BY-4.0": 129
       },
       "approval_status_counts": {
-        "MISSING_UNAPPROVED": 126
+        "MISSING_UNAPPROVED": 129
       },
       "category_counts_raw": {
-        "uncategorized": 126
+        "uncategorized": 129
       },
       "category_counts_13_targets": {
         "general_knowledge": 0,
@@ -1690,20 +1690,50 @@
         "helpful_conversational": 0
       },
       "external_http_url_count": 0,
-      "local_template_url_count": 126,
+      "local_template_url_count": 129,
       "valid_attribution_count": 0,
       "qualifying_production_genuine_records": 0,
       "token_stats": {
-        "total_chatml_tokens": 11252,
-        "user_content_tokens": 2071,
-        "assistant_content_tokens": 6376,
-        "assistant_supervised_tokens": 7440,
-        "avg_tokens_per_record": 89.3,
+        "total_chatml_tokens": 11527,
+        "user_content_tokens": 2121,
+        "assistant_content_tokens": 6534,
+        "assistant_supervised_tokens": 7624,
+        "avg_tokens_per_record": 89.36,
         "min_tokens_per_record": 54,
         "max_tokens_per_record": 116,
         "block_size": 512,
-        "total_windows": 126
+        "total_windows": 129
       }
+    }
+  },
+  "historical_preflight_discrepancy": {
+    "historical_report": {
+      "exists": true,
+      "path": "data/reports/moon_preflight_audit.json",
+      "reconciliation_status": "HISTORICAL_STALE_SUPERSEDED",
+      "preserved_as_historical_evidence": true,
+      "reported_status": "PRODUCTION_PREFLIGHT_VERIFIED",
+      "reported_passed": true,
+      "reported_total_records": 1100,
+      "reported_split_counts": {
+        "train": 990,
+        "val": 50,
+        "test": 60
+      },
+      "reported_test_manifest": "datasets/manifests/scaled_chat_test.jsonl",
+      "responsible_legacy_config": "training/chat/phase_2_4_t4_pilot.yaml",
+      "responsible_legacy_script": "scripts/preflight_pilot_training.py",
+      "reason_stale": "Phase 2.4.8 preflight ran against development template corpus scaled_chat_* (1,100 DETERMINISTIC_TEMPLATE records, 105 cross-split reply leakages) using pre-Phase-2.7.7 template schema checks rather than genuine prod_chat_* manifests."
+    },
+    "current_preflight_report": {
+      "exists": true,
+      "path": "data/reports/moon_chat_preflight_readiness.json",
+      "status": "DATASET_NOT_READY",
+      "dataset_status": "DATASET_NOT_READY",
+      "training_status": "TRAINING_LOCKED",
+      "verified_genuine_records": 22,
+      "verified_supervised_tokens": 7199,
+      "generated_at_utc": "2026-12-05T11:02:49.943715+00:00"
     }
   }
 }

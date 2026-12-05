@@ -249,3 +249,25 @@ class SandboxExecuteResponse(BaseModel):
     duration_ms: float
     ast_security: str
     artifacts: List[Dict[str, Any]] = []
+
+
+class DatasetProgressResponse(BaseModel):
+    schema_version: str
+    generated_at_utc: str
+    read_only: bool = True
+    dataset_status: str
+    training_status: str
+    training_locked: bool
+    authorized_by_prem: bool
+    active_ownership_policy: str
+    eligible_for_production_training: bool
+    targets: Dict[str, int]
+    current_approved_production: Dict[str, Any]
+    splits: Dict[str, Any]
+    review_queue: Dict[str, Any]
+    integrity: Dict[str, Any]
+    shortfall: Dict[str, int]
+    completion_pct: Dict[str, float]
+    historical_preflight_discrepancy: Dict[str, Any]
+    preflight_reconciliation: Dict[str, Any]
+    manifests: Dict[str, Any]

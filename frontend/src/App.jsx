@@ -38,7 +38,13 @@ import {
   FileSpreadsheet,
   Presentation,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Database,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+  BarChart3,
+  AlertTriangle
 } from 'lucide-react';
 import './App.css';
 
@@ -260,6 +266,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
   const [showGpuModal, setShowGpuModal] = useState(false);
   const [showAdvancedDev, setShowAdvancedDev] = useState(false);
   const [showDocModal, setShowDocModal] = useState(false);
+  const [showDatasetModal, setShowDatasetModal] = useState(false);
+  const [datasetProgress, setDatasetProgress] = useState(null);
+  const [datasetLoading, setDatasetLoading] = useState(false);
+  const [datasetError, setDatasetError] = useState(null);
   const [docType, setDocType] = useState('pdf');
   const [docTitle, setDocTitle] = useState('Moon AI Sovereign Intelligence Report');
   const [docContent, setDocContent] = useState('Sovereign offline AI foundation developed by Prem Gaikwad. Full document generation and parsing capabilities in pure Python.');
@@ -384,11 +394,12 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     scrollToBottom();
   }, [messages, isGenerating]);
 
-  // Initial fetch: models, health, and sessions
+  // Initial fetch: models, health, sessions, and live dataset progress
   useEffect(() => {
     fetchModels();
     fetchModelInfo();
     fetchSessions();
+    fetchDatasetProgress();
   }, [activeUserId]);
 
   // Load session messages when active session changes
@@ -429,6 +440,27 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       }
     } catch (e) {
       console.warn('Failed to fetch model info:', e);
+    }
+  };
+
+  // Fetch Read-Only Live Dataset Progress
+  const fetchDatasetProgress = async () => {
+    setDatasetLoading(true);
+    setDatasetError(null);
+    try {
+      const res = await apiFetch('/api/dataset/progress');
+      const ct = res.headers.get('content-type') || '';
+      const payload = ct.includes('application/json') ? await res.json() : null;
+      if (!res.ok) {
+        const detail = payload?.detail?.message || payload?.detail || res.statusText || 'Dataset progress endpoint unavailable';
+        throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+      }
+      setDatasetProgress(payload);
+    } catch (e) {
+      setDatasetProgress(null);
+      setDatasetError(e?.message || 'Failed to load verified dataset progress.');
+    } finally {
+      setDatasetLoading(false);
     }
   };
 
@@ -1523,11 +1555,22 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             </div>
             <div>Platform: Web & Utilities (Online)</div>
             <div>Neural Core: {modelSpecs?.model_status || 'MODEL_NOT_READY'}</div>
-            <div>Dataset Gate: {modelSpecs?.dataset_status || 'DATASET_NOT_READY'}</div>
+            <div>Dataset Gate: {datasetProgress ? `${datasetProgress.dataset_status} (${datasetProgress.current_approved_production?.total_records ?? 0}/${datasetProgress.targets?.min_total_records ?? 500})` : (modelSpecs?.dataset_status || 'DATASET_NOT_READY')}</div>
             <div>Model: {modelSpecs?.model_name || modelSpecs?.model_type || 'Moon AI Sovereign Core (moon-chat-pilot-v0)'}</div>
             <div>Architecture: Scratch-Init Sovereign Transformer (25.7M)</div>
             <div>Storage: Neon PostgreSQL / SQLite</div>
             <div>Cost: $0.00 / Zero Third-Party APIs</div>
+            <button
+              type="button"
+              className="grok-btn-ghost dataset-sidebar-btn"
+              onClick={() => {
+                setShowDatasetModal(true);
+                fetchDatasetProgress();
+              }}
+            >
+              <Database size={12} />
+              <span>Open Dataset Dashboard</span>
+            </button>
           </div>
         </div>
       </aside>
@@ -1626,6 +1669,26 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               <span className="status-indicator-dot dot-online" />
               <Cpu size={14} color="#10b981" />
               <span>{gpuStatus.checking ? 'Connecting...' : (customGpuUrl && gpuStatus.online ? `🟢 Custom GPU (${gpuStatus.device})` : '🟢 Moon AI 24/7 Cloud Active')}</span>
+            </button>
+
+            {/* Live Read-Only Dataset Progress Trigger */}
+            <button
+              type="button"
+              className={`grok-btn-ghost dataset-topbar-pill ${datasetError ? 'is-error' : (datasetProgress?.dataset_status === 'DATASET_READY' ? 'is-ready' : 'is-pending')}`}
+              onClick={() => {
+                setShowDatasetModal(true);
+                fetchDatasetProgress();
+              }}
+              title="Inspect Live Moon AI Dataset Progress Dashboard (Read-Only)"
+            >
+              <Database size={14} />
+              <span>
+                {datasetError
+                  ? 'Dataset Unavailable'
+                  : datasetProgress
+                    ? `Dataset: ${datasetProgress.current_approved_production?.total_records ?? 0}/${datasetProgress.targets?.min_total_records ?? 500} (${datasetProgress.completion_pct?.records_pct ?? 0}%)`
+                    : (datasetLoading ? 'Loading Dataset...' : 'Dataset Progress')}
+              </span>
             </button>
 
             {/* Canvas Drawer Toggle */}
@@ -2185,6 +2248,209 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   {docLoading ? 'Generating...' : `Generate ${docType.toUpperCase()}`}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Read-Only Live Moon AI Dataset Progress Dashboard Modal */}
+      {showDatasetModal && (
+        <div className="gpu-modal-overlay" onClick={() => setShowDatasetModal(false)}>
+          <div className="gpu-modal-card dataset-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="gpu-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <BarChart3 size={18} color="#f59e0b" />
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>Moon AI Dataset Progress & Truth Dashboard</h3>
+                  <div style={{ fontSize: '0.72rem', color: '#a1a1aa' }}>
+                    Read-only verified telemetry from <code>prod_chat_*</code>, tokenizer, review queue &amp; policy
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="grok-btn-ghost"
+                  onClick={() => fetchDatasetProgress()}
+                  disabled={datasetLoading}
+                  style={{ fontSize: '0.75rem', padding: '5px 10px' }}
+                >
+                  <RefreshCw size={13} className={datasetLoading ? 'spin-icon' : ''} />
+                  <span>{datasetLoading ? 'Refreshing...' : 'Refresh'}</span>
+                </button>
+                <button type="button" className="grok-btn-ghost" onClick={() => setShowDatasetModal(false)} style={{ padding: '4px' }}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="gpu-modal-body dataset-modal-body">
+              {datasetError && (
+                <div className="dataset-alert-error">
+                  <AlertTriangle size={16} />
+                  <div>
+                    <strong>Verified Dataset Audit Unavailable</strong>
+                    <div>{datasetError}</div>
+                  </div>
+                </div>
+              )}
+
+              {!datasetError && !datasetProgress && (
+                <div style={{ padding: 24, textAlign: 'center', color: '#a1a1aa', fontSize: '0.85rem' }}>
+                  Loading verified dataset telemetry from backend...
+                </div>
+              )}
+
+              {!datasetError && datasetProgress && (() => {
+                const prod = datasetProgress.current_approved_production || {};
+                const targets = datasetProgress.targets || {};
+                const splits = datasetProgress.splits || {};
+                const rq = datasetProgress.review_queue || {};
+                const integrity = datasetProgress.integrity || {};
+                const pct = datasetProgress.completion_pct || {};
+                const shortfall = datasetProgress.shortfall || {};
+                const zeroCats = new Set(prod.missing_or_zero_categories || []);
+                const underCats = new Set(prod.underrepresented_categories || []);
+                const catMap = prod.category_13_distribution || {};
+                const pendingCatMap = rq.pending_category_13_distribution || {};
+                const hist = datasetProgress.historical_preflight_discrepancy?.historical_report || {};
+                const sync = datasetProgress.preflight_reconciliation || {};
+                const isDatasetReady = datasetProgress.dataset_status === 'DATASET_READY';
+                const recPct = Number(pct.records_pct || 0);
+                const tokPct = Number(pct.supervised_tokens_pct || 0);
+
+                return (
+                  <>
+                    {/* Section G: Honest Gate Status Badges */}
+                    <div className="dataset-badges-row">
+                      <span className={`dataset-status-pill ${isDatasetReady ? 'pill-ready' : 'pill-not-ready'}`}>
+                        {isDatasetReady ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                        <span>{datasetProgress.dataset_status}</span>
+                      </span>
+                      <span className="dataset-status-pill pill-locked">
+                        <Lock size={13} />
+                        <span>{datasetProgress.training_status} (AUTHORIZED_BY_PREM={String(datasetProgress.authorized_by_prem)})</span>
+                      </span>
+                      <span className="dataset-status-pill pill-policy">
+                        <span>Policy: {datasetProgress.active_ownership_policy}</span>
+                      </span>
+                    </div>
+
+                    {/* Section A & B: Overall Approved Record & Supervised Token Progress */}
+                    <div className="dataset-two-col">
+                      <div className="dataset-panel">
+                        <div className="dataset-panel-header">
+                          <span>Overall Approved Dataset Target</span>
+                          <strong>{prod.total_records} / {targets.min_total_records} ({recPct.toFixed(1)}%)</strong>
+                        </div>
+                        <div className="dataset-progress-track">
+                          <div className="dataset-progress-fill fill-amber" style={{ width: `${Math.min(100, Math.max(recPct > 0 ? 2 : 0, recPct))}%` }} />
+                        </div>
+                        <div className="dataset-panel-sub">
+                          Remaining shortfall: <strong>{shortfall.qualifying_records_shortfall} genuine records</strong>
+                        </div>
+                      </div>
+
+                      <div className="dataset-panel">
+                        <div className="dataset-panel-header">
+                          <span>Supervised Assistant Tokens Target</span>
+                          <strong>{Number(prod.supervised_assistant_tokens || 0).toLocaleString()} / {Number(targets.min_supervised_tokens || 100000).toLocaleString()} ({tokPct.toFixed(1)}%)</strong>
+                        </div>
+                        <div className="dataset-progress-track">
+                          <div className="dataset-progress-fill fill-blue" style={{ width: `${Math.min(100, Math.max(tokPct > 0 ? 2 : 0, tokPct))}%` }} />
+                        </div>
+                        <div className="dataset-panel-sub">
+                          Remaining: <strong>{Number(shortfall.supervised_tokens_shortfall || 0).toLocaleString()} supervised tokens</strong> &middot; Total ChatML: {Number(prod.total_chatml_tokens || 0).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section C: Split Progress */}
+                    <div className="dataset-section-title">Train / Val / Test Split Distribution</div>
+                    <div className="dataset-three-col">
+                      {(['train', 'val', 'test']).map(splitKey => {
+                        const s = splits[splitKey] || { count: 0, target: 0, completion_pct: 0, shortfall: 0 };
+                        const spPct = Number(s.completion_pct || 0);
+                        return (
+                          <div className="dataset-panel" key={splitKey}>
+                            <div className="dataset-panel-header">
+                              <span style={{ textTransform: 'uppercase' }}>{splitKey} Split</span>
+                              <strong>{s.count} / {s.target}</strong>
+                            </div>
+                            <div className="dataset-progress-track">
+                              <div className="dataset-progress-fill fill-green" style={{ width: `${Math.min(100, Math.max(spPct > 0 ? 2 : 0, spPct))}%` }} />
+                            </div>
+                            <div className="dataset-panel-sub">{spPct.toFixed(1)}% &middot; {s.shortfall} short</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Section E: Review Queue & Source Registry */}
+                    <div className="dataset-section-title">Review Queue &amp; Verified Provenance Counts</div>
+                    <div className="dataset-stats-strip">
+                      <div className="gpu-spec-item">
+                        <span className="gpu-spec-label">Approved (Production)</span>
+                        <span className="gpu-spec-value">{rq.approved_records_count} ({rq.immutable_baseline_count} baseline, {rq.curated_approved_count} curated)</span>
+                      </div>
+                      <div className="gpu-spec-item">
+                        <span className="gpu-spec-label">Pending Review Queue</span>
+                        <span className="gpu-spec-value">{rq.pending_review_count} drafts awaiting owner completion/approval</span>
+                      </div>
+                      <div className="gpu-spec-item">
+                        <span className="gpu-spec-label">Rejected / Quarantined</span>
+                        <span className="gpu-spec-value">{rq.rejected_count} rejected &middot; {integrity.deterministic_template_quarantined_records} legacy template excluded</span>
+                      </div>
+                      <div className="gpu-spec-item">
+                        <span className="gpu-spec-label">Registered Open Sources</span>
+                        <span className="gpu-spec-value">{rq.registered_sources_count} SHA-verified sources</span>
+                      </div>
+                    </div>
+
+                    {/* Section D: All 13 Category Coverage (Missing & Underrepresented Highlighted) */}
+                    <div className="dataset-section-title">
+                      13-Category Coverage ({zeroCats.size} zero-count missing &middot; {underCats.size} underrepresented &lt;5)
+                    </div>
+                    <div className="dataset-category-grid">
+                      {Object.entries(catMap).map(([slug, count]) => {
+                        const pendingN = pendingCatMap[slug] || 0;
+                        const isZero = zeroCats.has(slug);
+                        const isUnder = underCats.has(slug);
+                        return (
+                          <div key={slug} className={`dataset-cat-card ${isZero ? 'cat-zero' : (isUnder ? 'cat-under' : 'cat-active')}`}>
+                            <div className="dataset-cat-top">
+                              <span className="dataset-cat-name">{slug}</span>
+                              <span className="dataset-cat-tag">
+                                {isZero ? 'MISSING (0)' : (isUnder ? 'LOW (<5)' : 'ACTIVE')}
+                              </span>
+                            </div>
+                            <div className="dataset-cat-counts">
+                              <span>Approved: <strong>{count}</strong></span>
+                              <span>Pending: <strong>{pendingN}</strong></span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Section F: Integrity & Stale Preflight Reconciliation */}
+                    <div className="dataset-section-title">Integrity Checks &amp; Historical Preflight Reconciliation</div>
+                    <div className="dataset-panel">
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8, marginBottom: 10, fontSize: '0.76rem' }}>
+                        <div>Cross-split leakage events: <strong>{integrity.cross_split_leakage_events}</strong></div>
+                        <div>Disallowed in prod_chat: <strong>{integrity.disallowed_production_records}</strong></div>
+                        <div>Synthetic / AI in prod: <strong>{(integrity.synthetic_records_in_production || 0) + (integrity.ai_generated_records_in_production || 0)}</strong></div>
+                        <div>Preflight reconciliation: <strong>{sync.in_sync ? 'IN_SYNC' : 'OUT_OF_SYNC'}</strong></div>
+                      </div>
+                      {hist.reconciliation_status && (
+                        <div className="dataset-historical-note">
+                          <strong>Historical Preflight Notice ({hist.path}):</strong> Marked <code>{hist.reconciliation_status}</code>. That archived Phase 2.4.8 report listed <strong>{hist.reported_total_records}</strong> records because <code>{hist.responsible_legacy_script}</code> previously evaluated <code>{hist.responsible_legacy_config}</code> (<code>scaled_chat_*</code> deterministic templates with {integrity.scaled_chat_cross_split_reply_leakage} reply leakages), whereas verified <code>prod_chat_*</code> currently contains <strong>{prod.total_records}</strong> genuine records.
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

@@ -79,9 +79,16 @@ Every imported source logs original URL/permalink, author/publisher, exact licen
 ```bash
 # Check overall progress, pending count, approved count, and shortfall:
 python -m datasets.chat.review_queue --status
+python -m datasets.chat.contribute --plan
 
-# Inspect pending items:
+# Inspect pending items (all, by category, or ready-to-approve only):
 python -m datasets.chat.review_queue --list
+python -m datasets.chat.review_queue --list --category python
+python -m datasets.chat.review_queue --list --ready-only
+
+# Target zero-count / underrepresented public-knowledge categories into PENDING_REVIEW:
+python -m datasets.chat.acquisition --fetch-open-batch --missing-categories-only
+python -m datasets.chat.acquisition --verify-registry
 
 # Inspect full details & source extract for a staged draft:
 python -m datasets.chat.review_queue --show <DRAFT_ID>
@@ -97,4 +104,12 @@ python -m datasets.chat.review_queue --reject <ID> --reviewer "Prem Gaikwad" --r
 
 # Deterministically rebuild prod_chat_{train,val,test}.jsonl + provenance + progress JSON:
 python -m datasets.chat.review_queue --rebuild-manifests
+
+# Run non-training preflight readiness & dataset truth reconciliation:
+python scripts/preflight_pilot_training.py --no-training-audit --export data/reports/moon_chat_preflight_readiness.json
+python -m datasets.chat.review_queue --verify-manifests
 ```
+
+## 4. Live Dataset Progress Dashboard (Read-Only)
+- Backend API: `GET /api/dataset/progress` (strictly read-only; reads validated `prod_chat_*` manifests, tokenizer, staging queues, source registry, and `AUTHORIZED_BY_PREM`).
+- Frontend UI: Click **Dataset Progress** in the top bar or **Dataset Gate** in the sidebar to inspect live completion towards `500` records and `100,000` supervised assistant tokens without triggering training or modifying datasets.

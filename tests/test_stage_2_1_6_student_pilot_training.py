@@ -113,21 +113,21 @@ class TestStage216StudentPilotTraining(unittest.TestCase):
         self.assertTrue(has_supervised, "Dataset targets must contain >= 0 for assistant response tokens.")
 
     def test_04_readiness_gate_passes_on_expanded_manifests(self):
-        """ChatReadinessGate evaluates expanded manifests to READY_FOR_PILOT with 0 blockers."""
+        """Phase 2.8 alignment: deterministic-template expanded manifests are blocked from production READY_FOR_PILOT."""
         gate = ChatReadinessGate(
             train_manifest=EXPANDED_TRAIN,
             val_manifest=EXPANDED_VAL,
             test_manifest=EXPANDED_TEST
         )
         res = gate.run_all_checks()
-        self.assertEqual(res["status"], STATUS_READY_FOR_PILOT)
-        self.assertTrue(res["passed"])
-        self.assertEqual(len(res["blockers"]), 0)
-        self.assertGreaterEqual(res["checks"]["pilot_scale_evaluation"]["total_records"], 500)
+        self.assertNotEqual(res["status"], STATUS_READY_FOR_PILOT)
+        self.assertFalse(res["passed"])
+        self.assertGreater(len(res["blockers"]), 0)
+        self.assertGreaterEqual(res["checks"]["pilot_scale_evaluation"]["raw_total_records"], 500)
         self.assertGreaterEqual(res["checks"]["pilot_scale_evaluation"]["train_records"], 400)
         self.assertGreaterEqual(res["checks"]["pilot_scale_evaluation"]["val_records"], 50)
         self.assertGreaterEqual(res["checks"]["pilot_scale_evaluation"]["test_records"], 50)
-        self.assertGreaterEqual(res["checks"]["pilot_scale_evaluation"]["total_tokens"], 100000)
+        self.assertGreaterEqual(res["checks"]["tokenizer_and_token_count"]["total_chatml_tokens"], 100000)
 
     def test_05_pilot_checkpoint_file_and_hash_integrity(self):
         """Pilot checkpoint file exists, is valid PyTorch dict, and matches SHA-256."""

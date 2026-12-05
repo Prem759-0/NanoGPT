@@ -29,6 +29,7 @@ from datasets.chat.schema import (
     APPROVAL_STATUS_APPROVED,
     APPROVAL_STATUS_PENDING,
     APPROVAL_STATUS_REJECTED,
+    canonicalize_category,
     compute_conversation_sha256,
 )
 from datasets.chat.tokenizer import SovereignTokenizer
@@ -546,6 +547,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Moon Chat Review Queue & Manifest Builder")
     parser.add_argument("--status", action="store_true", help="Print progress summary and refresh progress JSON.")
     parser.add_argument("--list", action="store_true", help="List items currently in PENDING_REVIEW.")
+    parser.add_argument("--category", type=str, default=None, help="Filter --list to a specific category slug.")
+    parser.add_argument("--ready-only", action="store_true", help="Filter --list to items passing quality & originality checks.")
+    parser.add_argument("--verify-manifests", action="store_true", help="Read-only verification of production manifests & truth gate.")
     parser.add_argument("--show", type=str, default=None, help="Inspect full details, source extract, and status for one pending record.")
     parser.add_argument("--complete-draft", type=str, default=None, help="Record ID in pending queue to fill in with owner-authored answer.")
     parser.add_argument("--prompt", type=str, default=None, help="Optional revised user question for --complete-draft.")
@@ -558,17 +562,42 @@ def main() -> None:
     parser.add_argument("--rebuild-manifests", action="store_true", help="Rebuild production manifests deterministically from APPROVED/baseline records.")
     args = parser.parse_args()
 
+    if args.verify_manifests:
+        res = verify_production_manifest_group(
+            train_path=os.path.join(DEFAULT_MANIFESTS_DIR, "prod_chat_train.jsonl"),
+            val_path=os.path.join(DEFAULT_MANIFESTS_DIR, "prod_chat_val.jsonl"),
+            test_path=os.path.join(DEFAULT_MANIFESTS_DIR, "prod_chat_test.jsonl"),
+            tokenizer_path=DEFAULT_TOKENIZER_PATH,
+            require_scale=True,
+        )
+        aud = res["audit"]
+        print(
+            f"[VerifyManifests] status={res['dataset_status']} passed={res['passed']} "
+            f"genuine={aud['qualifying_production_genuine_records']} "
+            f"supervised_tokens={aud['token_stats']['assistant_supervised_tokens']} "
+            f"leakage={aud['cross_split_leakage']['total_leakage_events']}"
+        )
+        return
+
     if args.list:
         pending = list_pending_records()
-        print(f"Pending review queue ({len(pending)} records):")
+        cat_filter = canonicalize_category(args.category) if args.category else None
+        filtered: List[Tuple[Dict[str, Any], str]] = []
         for r in pending:
+            if cat_filter and canonicalize_category(r.get("category")) != cat_filter:
+                continue
             ready_ok, _, errs = validate_candidate_record(r, require_approved=False)
             orig_ok, orig_err = check_draft_summary_originality(r)
             if ready_ok and orig_ok:
                 state = "READY_FOR_REVIEW"
             else:
+                if args.ready_only:
+                    continue
                 reason = errs[0] if errs else (orig_err or "incomplete draft")
                 state = f"NEEDS_EDIT ({reason})"
+            filtered.append((r, state))
+        print(f"Pending review queue ({len(filtered)} shown / {len(pending)} total):")
+        for r, state in filtered:
             print(f"  - {r.get('id')} | {r.get('category')} | {r.get('license')} | {state}")
         return
 

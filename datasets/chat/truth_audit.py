@@ -46,6 +46,8 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..
 DEFAULT_TOKENIZER_PATH = os.path.join(PROJECT_ROOT, "models", "chat", "tokenizer.json")
 DEFAULT_REPORT_PATH = os.path.join(PROJECT_ROOT, "data", "reports", "moon_chat_dataset_truth_audit.json")
 DEFAULT_PROGRESS_REPORT_PATH = os.path.join(PROJECT_ROOT, "data", "reports", "moon_chat_dataset_progress.json")
+DEFAULT_HISTORICAL_PREFLIGHT_PATH = os.path.join(PROJECT_ROOT, "data", "reports", "moon_preflight_audit.json")
+DEFAULT_PREFLIGHT_READINESS_PATH = os.path.join(PROJECT_ROOT, "data", "reports", "moon_chat_preflight_readiness.json")
 DEFAULT_AUDIT_CACHE_PATH = os.path.join(PROJECT_ROOT, "datasets", "sources", ".manifest_audit_cache.json")
 AUDIT_CACHE_SCHEMA_VERSION = "phase_2_7_9_file_audit_cache_v2"
 
@@ -1123,6 +1125,7 @@ def run_full_truth_audit(
         },
         "manifest_groups": audited_groups,
         "standalone_quarantined_and_dev_manifests": standalone_reports,
+        "historical_preflight_discrepancy": inspect_historical_preflight_discrepancy(base_dir=base_dir),
     }
 
     if output_path:
@@ -1134,17 +1137,183 @@ def run_full_truth_audit(
     return report
 
 
-def generate_progress_report(
+def inspect_historical_preflight_discrepancy(base_dir: str = PROJECT_ROOT) -> Dict[str, Any]:
+    """
+    Inspects preserved historical Phase 2.4.8 preflight report (moon_preflight_audit.json)
+    without altering it, documenting why its 1,100-record count reflects superseded
+    deterministic curriculum templates (scaled_chat_*) rather than genuine prod_chat_* manifests.
+    """
+    legacy_path = os.path.join(base_dir, "data", "reports", "moon_preflight_audit.json")
+    current_path = os.path.join(base_dir, "data", "reports", "moon_chat_preflight_readiness.json")
+
+    legacy_info: Dict[str, Any] = {
+        "exists": os.path.isfile(legacy_path),
+        "path": _safe_relpath(legacy_path, base_dir),
+        "reconciliation_status": "NOT_PRESENT",
+        "preserved_as_historical_evidence": True,
+    }
+    if os.path.isfile(legacy_path):
+        try:
+            with open(legacy_path, "r", encoding="utf-8") as lf:
+                legacy_doc = json.load(lf)
+            gate2 = (legacy_doc.get("preflight_gates") or {}).get("gate_2_corpus_provenance") or {}
+            gate8 = (legacy_doc.get("preflight_gates") or {}).get("gate_8_test_split_isolation") or {}
+            legacy_info.update({
+                "reconciliation_status": "HISTORICAL_STALE_SUPERSEDED",
+                "reported_status": legacy_doc.get("status"),
+                "reported_passed": bool(legacy_doc.get("passed", False)),
+                "reported_total_records": int(gate2.get("total_records", 0)),
+                "reported_split_counts": {
+                    "train": int(gate2.get("train_records", 0)),
+                    "val": int(gate2.get("val_records", 0)),
+                    "test": int(gate2.get("test_records", 0)),
+                },
+                "reported_test_manifest": gate8.get("test_manifest_path"),
+                "responsible_legacy_config": "training/chat/phase_2_4_t4_pilot.yaml",
+                "responsible_legacy_script": "scripts/preflight_pilot_training.py",
+                "reason_stale": (
+                    "Phase 2.4.8 preflight ran against development template corpus scaled_chat_* "
+                    "(1,100 DETERMINISTIC_TEMPLATE records, 105 cross-split reply leakages) using "
+                    "pre-Phase-2.7.7 template schema checks rather than genuine prod_chat_* manifests."
+                ),
+            })
+        except Exception as exc:
+            legacy_info.update({
+                "reconciliation_status": "HISTORICAL_FILE_UNREADABLE",
+                "error": str(exc),
+            })
+
+    current_info: Dict[str, Any] = {
+        "exists": os.path.isfile(current_path),
+        "path": _safe_relpath(current_path, base_dir),
+    }
+    if os.path.isfile(current_path):
+        try:
+            with open(current_path, "r", encoding="utf-8") as cf:
+                cur_doc = json.load(cf)
+            current_info.update({
+                "status": cur_doc.get("status"),
+                "dataset_status": cur_doc.get("dataset_status"),
+                "training_status": cur_doc.get("training_status"),
+                "verified_genuine_records": cur_doc.get("verified_genuine_records"),
+                "verified_supervised_tokens": cur_doc.get("verified_supervised_tokens"),
+                "generated_at_utc": cur_doc.get("generated_at_utc"),
+            })
+        except Exception as exc:
+            current_info["error"] = str(exc)
+
+    return {
+        "historical_report": legacy_info,
+        "current_preflight_report": current_info,
+    }
+
+
+def _load_validated_json(path: str, label: str) -> Dict[str, Any]:
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"Required {label} file not found: {path}")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        raise ValueError(f"Corrupt JSON in {label} ({path}): {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected JSON object in {label} ({path}), got {type(data).__name__}")
+    return data
+
+
+def build_live_dataset_progress_payload(
     base_dir: str = PROJECT_ROOT,
-    output_path: Optional[str] = DEFAULT_PROGRESS_REPORT_PATH,
     pending_queue_path: Optional[str] = None,
     rejected_queue_path: Optional[str] = None,
     source_registry_path: Optional[str] = None,
-    use_cache: bool = True,
+    strict: bool = True,
+    use_cache: bool = False,
 ) -> Dict[str, Any]:
-    """Generates machine-readable Phase 2.7.8 progress tracking report across approved, pending, and target thresholds."""
-    audit = run_full_truth_audit(base_dir=base_dir, output_path=None, use_cache=use_cache)
-    prod = audit["manifest_groups"].get("production_v0_1_candidate") or audit["manifest_groups"]["genuine_baseline"]
+    """
+    Computes live read-only dataset progress metrics directly from verified production
+    manifests, tokenizer, review queues, source registry, historical reconciliation,
+    and active training policy (`AUTHORIZED_BY_PREM`).
+    Never trains, allocates optimizer/model weights, or mutates any dataset file.
+    When strict=True, raises ValueError/FileNotFoundError if required manifests,
+    queues, tokenizer, or source registry are missing or malformed.
+    """
+    from core.policy import ACTIVE_OWNERSHIP_POLICY, AUTHORIZED_BY_PREM
+
+    manifests_dir = os.path.join(base_dir, "datasets", "manifests")
+    required_prod_paths = {
+        "train": os.path.join(manifests_dir, "prod_chat_train.jsonl"),
+        "val": os.path.join(manifests_dir, "prod_chat_val.jsonl"),
+        "test": os.path.join(manifests_dir, "prod_chat_test.jsonl"),
+    }
+    tok_path = os.path.join(base_dir, "models", "chat", "tokenizer.json")
+    p_path = pending_queue_path or os.path.join(base_dir, "datasets", "staging", "pending_review_queue.jsonl")
+    r_path = rejected_queue_path or os.path.join(base_dir, "datasets", "staging", "rejected_queue.jsonl")
+    reg_path = source_registry_path or os.path.join(base_dir, "datasets", "sources", "source_registry.json")
+
+    if strict:
+        for split_name, spath in required_prod_paths.items():
+            if not os.path.isfile(spath):
+                raise FileNotFoundError(f"Missing required production {split_name} manifest: {spath}")
+            _, bad_lines = load_jsonl_records(spath)
+            if bad_lines > 0:
+                raise ValueError(f"Malformed JSON lines ({bad_lines}) in production {split_name} manifest: {spath}")
+    tok_obj: Optional[SovereignTokenizer] = None
+    if os.path.isfile(tok_path):
+        try:
+            tok_obj = SovereignTokenizer.load(tok_path)
+            if strict and tok_obj.vocab_size < 512:
+                raise ValueError(f"Invalid tokenizer vocab_size={tok_obj.vocab_size} (<512)")
+        except Exception as exc:
+            if strict:
+                raise ValueError(f"Corrupt or unreadable tokenizer ({tok_path}): {exc}") from exc
+            tok_obj = None
+    elif strict:
+        raise FileNotFoundError(f"Required sovereign tokenizer missing: {tok_path}")
+
+    if strict:
+        if os.path.isfile(reg_path):
+            _load_validated_json(reg_path, "source_registry")
+
+    prod_group_paths = required_prod_paths
+    if not strict and not any(os.path.isfile(p) for p in required_prod_paths.values()):
+        prod_group_paths = {
+            "train": os.path.join(manifests_dir, "chat_train.jsonl"),
+            "val": os.path.join(manifests_dir, "chat_val.jsonl"),
+            "test": os.path.join(manifests_dir, "chat_test.jsonl"),
+        }
+
+    # Always evaluate production candidate manifests live from disk with zero disk cache writes
+    prod = audit_manifest_group(
+        "production_v0_1_candidate",
+        prod_group_paths,
+        tokenizer=tok_obj,
+        base_dir=base_dir,
+        use_disk_cache=False,
+    )
+
+    scaled: Dict[str, Any] = {}
+    truth_audit_report_path = os.path.join(base_dir, "data", "reports", "moon_chat_dataset_truth_audit.json")
+    if os.path.isfile(truth_audit_report_path):
+        try:
+            with open(truth_audit_report_path, "r", encoding="utf-8") as tf:
+                saved_truth = json.load(tf)
+            scaled = (saved_truth.get("manifest_groups") or {}).get("scaled_pilot", {}) or {}
+        except Exception:
+            scaled = {}
+    if not scaled:
+        scaled_paths = {
+            "train": os.path.join(manifests_dir, "scaled_chat_train.jsonl"),
+            "val": os.path.join(manifests_dir, "scaled_chat_val.jsonl"),
+            "test": os.path.join(manifests_dir, "scaled_chat_test.jsonl"),
+        }
+        if any(os.path.isfile(p) for p in scaled_paths.values()):
+            scaled = audit_manifest_group(
+                "scaled_pilot",
+                scaled_paths,
+                tokenizer=tok_obj,
+                base_dir=base_dir,
+                use_disk_cache=use_cache,
+            )
     splits = prod.get("splits", {})
     train_n = splits.get("train", {}).get("records_count", 0)
     val_n = splits.get("val", {}).get("records_count", 0)
@@ -1153,12 +1322,14 @@ def generate_progress_report(
     sup_toks = prod["token_stats"]["assistant_supervised_tokens"]
     tot_toks = prod["token_stats"]["total_chatml_tokens"]
 
-    p_path = pending_queue_path or os.path.join(base_dir, "datasets", "staging", "pending_review_queue.jsonl")
-    r_path = rejected_queue_path or os.path.join(base_dir, "datasets", "staging", "rejected_queue.jsonl")
-    reg_path = source_registry_path or os.path.join(base_dir, "datasets", "sources", "source_registry.json")
-
     pending_recs, pending_malformed = load_jsonl_records(p_path)
-    rejected_recs, _ = load_jsonl_records(r_path)
+    rejected_recs, rejected_malformed = load_jsonl_records(r_path)
+    if strict and (pending_malformed > 0 or rejected_malformed > 0):
+        raise ValueError(
+            f"Malformed JSON lines detected in staging queues "
+            f"(pending_malformed={pending_malformed}, rejected_malformed={rejected_malformed})"
+        )
+
     pending_by_cat: Counter[str] = Counter({k: 0 for k in SUPPORTED_CHAT_CATEGORIES})
     pending_by_license: Counter[str] = Counter()
     pending_by_prov: Counter[str] = Counter()
@@ -1170,21 +1341,57 @@ def generate_progress_report(
     sources_count = 0
     if os.path.isfile(reg_path):
         try:
-            with open(reg_path, "r", encoding="utf-8") as sf:
-                reg = json.load(sf)
+            reg = _load_validated_json(reg_path, "source_registry")
             sources_count = len(reg.get("sources", {}))
         except Exception:
+            if strict:
+                raise
             sources_count = 0
 
     approval_totals: Counter[str] = Counter()
-    for sr in (prod.get("splits") or {}).values():
+    for sr in splits.values():
         approval_totals.update(sr.get("approval_status_counts") or {})
 
-    progress_doc: Dict[str, Any] = {
-        "schema_version": "phase_2_7_9_dataset_progress_v2",
+    immutable_count = int(approval_totals.get("IMMUTABLE_BASELINE", 0))
+    curated_approved_count = int(approval_totals.get("APPROVED", 0))
+
+    cat_dist = dict(prod.get("category_counts_13_targets", {}))
+    zero_categories = [k for k in SUPPORTED_CHAT_CATEGORIES if cat_dist.get(k, 0) == 0]
+    underrepresented_categories = [k for k in SUPPORTED_CHAT_CATEGORIES if 0 < cat_dist.get(k, 0) < 5]
+
+    discrepancy = inspect_historical_preflight_discrepancy(base_dir=base_dir)
+    dataset_status = prod["production_readiness"]["status"]
+    dataset_ready = bool(prod["production_readiness"]["eligible_for_production_training"])
+    training_locked = not bool(AUTHORIZED_BY_PREM)
+
+    manifest_artifacts = {
+        sname: {
+            "path": _safe_relpath(spath, base_dir),
+            "exists": os.path.isfile(spath),
+            "sha256": file_sha256(spath) if os.path.isfile(spath) else None,
+            "records_count": splits.get(sname, {}).get("records_count", 0),
+        }
+        for sname, spath in required_prod_paths.items()
+    }
+
+    current_preflight = discrepancy.get("current_preflight_report") or {}
+    preflight_in_sync = bool(
+        current_preflight.get("exists")
+        and current_preflight.get("dataset_status") == dataset_status
+        and current_preflight.get("verified_genuine_records") == qual
+        and current_preflight.get("verified_supervised_tokens") == sup_toks
+    )
+
+    return {
+        "schema_version": "phase_2_8_dataset_progress_v3",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "dataset_status": prod["production_readiness"]["status"],
-        "eligible_for_production_training": prod["production_readiness"]["eligible_for_production_training"],
+        "read_only": True,
+        "dataset_status": dataset_status,
+        "training_status": "TRAINING_LOCKED" if training_locked else ("READY_FOR_AUTHORIZED_TRAINING" if dataset_ready else "BLOCKED_DATASET_NOT_READY"),
+        "training_locked": training_locked,
+        "authorized_by_prem": bool(AUTHORIZED_BY_PREM),
+        "active_ownership_policy": ACTIVE_OWNERSHIP_POLICY,
+        "eligible_for_production_training": bool(dataset_ready and not training_locked),
         "targets": dict(PRODUCTION_PILOT_TARGETS),
         "current_approved_production": {
             "total_records": qual,
@@ -1195,26 +1402,91 @@ def generate_progress_report(
             "supervised_assistant_tokens": sup_toks,
             "taxonomy_counts": prod["taxonomy_counts"],
             "approval_status_distribution": dict(approval_totals),
+            "immutable_baseline_count": immutable_count,
+            "curated_approved_count": curated_approved_count,
             "license_distribution": prod["license_counts"],
-            "category_13_distribution": prod["category_counts_13_targets"],
+            "category_13_distribution": cat_dist,
+            "missing_or_zero_categories": zero_categories,
+            "underrepresented_categories": underrepresented_categories,
             "category_raw_distribution": prod["category_counts_raw"],
             "cross_split_leakage": prod["cross_split_leakage"],
+        },
+        "splits": {
+            "train": {
+                "count": train_n,
+                "target": PRODUCTION_PILOT_TARGETS["min_train_records"],
+                "completion_pct": round(min(100.0, (train_n / PRODUCTION_PILOT_TARGETS["min_train_records"]) * 100.0), 2),
+                "shortfall": max(0, PRODUCTION_PILOT_TARGETS["min_train_records"] - train_n),
+            },
+            "val": {
+                "count": val_n,
+                "target": PRODUCTION_PILOT_TARGETS["min_val_records"],
+                "completion_pct": round(min(100.0, (val_n / PRODUCTION_PILOT_TARGETS["min_val_records"]) * 100.0), 2),
+                "shortfall": max(0, PRODUCTION_PILOT_TARGETS["min_val_records"] - val_n),
+            },
+            "test": {
+                "count": test_n,
+                "target": PRODUCTION_PILOT_TARGETS["min_test_records"],
+                "completion_pct": round(min(100.0, (test_n / PRODUCTION_PILOT_TARGETS["min_test_records"]) * 100.0), 2),
+                "shortfall": max(0, PRODUCTION_PILOT_TARGETS["min_test_records"] - test_n),
+            },
         },
         "review_queue": {
             "pending_review_count": len(pending_recs),
             "pending_malformed_lines": pending_malformed,
+            "approved_records_count": qual,
+            "immutable_baseline_count": immutable_count,
+            "curated_approved_count": curated_approved_count,
             "rejected_count": len(rejected_recs),
+            "rejected_malformed_lines": rejected_malformed,
             "registered_sources_count": sources_count,
             "pending_category_13_distribution": dict(pending_by_cat),
             "pending_license_distribution": dict(pending_by_license),
             "pending_provenance_distribution": dict(pending_by_prov),
         },
+        "integrity": {
+            "cross_split_leakage_events": int(prod["cross_split_leakage"].get("total_leakage_events", 0)),
+            "cross_split_leakage_breakdown": dict(prod["cross_split_leakage"]),
+            "repeated_answer_templates_count": int(prod.get("repeated_answer_templates_count", 0)),
+            "disallowed_production_records": int(prod.get("disallowed_production_records", 0)),
+            "deterministic_template_quarantined_records": int(scaled.get("taxonomy_counts", {}).get(TAXONOMY_DETERMINISTIC_TEMPLATE, 0)),
+            "scaled_chat_cross_split_reply_leakage": sum((scaled.get("cross_split_leakage", {}).get("normalized_assistant_reply_overlap") or {}).values()),
+            "synthetic_records_in_production": int(prod.get("taxonomy_counts", {}).get(TAXONOMY_SYNTHETIC_FIXTURE, 0)),
+            "ai_generated_records_in_production": int(prod.get("taxonomy_counts", {}).get(TAXONOMY_AI_GENERATED, 0)),
+            "unverified_records_in_production": int(prod.get("taxonomy_counts", {}).get(TAXONOMY_UNVERIFIED, 0)),
+        },
         "shortfall": prod["production_readiness"]["shortfall"],
         "completion_pct": {
             "records_pct": round(min(100.0, (qual / PRODUCTION_PILOT_TARGETS["min_total_records"]) * 100.0), 2),
             "supervised_tokens_pct": round(min(100.0, (sup_toks / PRODUCTION_PILOT_TARGETS["min_supervised_tokens"]) * 100.0), 2),
+            "total_tokens_pct": round(min(100.0, (tot_toks / PRODUCTION_PILOT_TARGETS["min_total_tokens"]) * 100.0), 2),
         },
+        "historical_preflight_discrepancy": discrepancy,
+        "preflight_reconciliation": {
+            "in_sync": preflight_in_sync,
+            "current_preflight_report": current_preflight,
+        },
+        "manifests": manifest_artifacts,
     }
+
+
+def generate_progress_report(
+    base_dir: str = PROJECT_ROOT,
+    output_path: Optional[str] = DEFAULT_PROGRESS_REPORT_PATH,
+    pending_queue_path: Optional[str] = None,
+    rejected_queue_path: Optional[str] = None,
+    source_registry_path: Optional[str] = None,
+    use_cache: bool = True,
+) -> Dict[str, Any]:
+    """Generates machine-readable Phase 2.8 progress tracking report across approved, pending, and target thresholds."""
+    progress_doc = build_live_dataset_progress_payload(
+        base_dir=base_dir,
+        pending_queue_path=pending_queue_path,
+        rejected_queue_path=rejected_queue_path,
+        source_registry_path=source_registry_path,
+        strict=False,
+        use_cache=use_cache,
+    )
 
     if output_path:
         os.makedirs(os.path.dirname(output_path), exist_ok=True)

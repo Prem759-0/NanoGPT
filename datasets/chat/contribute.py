@@ -32,6 +32,7 @@ from datasets.chat.schema import (
 from datasets.chat.tokenizer import SovereignTokenizer
 from datasets.chat.truth_audit import (
     DEFAULT_TOKENIZER_PATH,
+    build_live_dataset_progress_payload,
     extract_first_assistant_reply,
     extract_first_user_prompt,
     file_sha256,
@@ -533,11 +534,54 @@ def interactive_submit(
     return res
 
 
+def build_shortfall_plan(base_dir: str = PROJECT_ROOT) -> Dict[str, Any]:
+    """Computes read-only actionable record & supervised-token targets across all 13 categories."""
+    prog = build_live_dataset_progress_payload(base_dir=base_dir, strict=False, use_cache=True)
+    app = prog["current_approved_production"]
+    sf = prog["shortfall"]
+    rq = prog["review_queue"]
+    rec_shortfall = int(sf.get("qualifying_records_shortfall", 0))
+    tok_shortfall = int(sf.get("supervised_tokens_shortfall", 0))
+    avg_tokens_needed = round(tok_shortfall / rec_shortfall, 1) if rec_shortfall > 0 else 0.0
+
+    cat_dist = app.get("category_13_distribution", {})
+    pending_dist = rq.get("pending_category_13_distribution", {})
+    priority_categories = []
+    for slug, label in SUPPORTED_CHAT_CATEGORIES.items():
+        approved_n = int(cat_dist.get(slug, 0))
+        pending_n = int(pending_dist.get(slug, 0))
+        if approved_n == 0:
+            priority_tag = "ZERO_MISSING"
+        elif approved_n < 5:
+            priority_tag = "UNDERREPRESENTED"
+        else:
+            priority_tag = "ACTIVE"
+        priority_categories.append({
+            "slug": slug,
+            "label": label,
+            "approved": approved_n,
+            "pending": pending_n,
+            "priority": priority_tag,
+        })
+
+    return {
+        "dataset_status": prog["dataset_status"],
+        "approved_records": app["total_records"],
+        "supervised_tokens": app["supervised_assistant_tokens"],
+        "records_shortfall": rec_shortfall,
+        "supervised_tokens_shortfall": tok_shortfall,
+        "recommended_avg_supervised_tokens_per_new_record": avg_tokens_needed,
+        "pending_review_count": rq["pending_review_count"],
+        "categories": priority_categories,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Moon Chat Owner-Authored Contribution CLI")
     parser.add_argument("--init-templates", nargs="?", const=DEFAULT_TEMPLATES_PATH, default=None, help="Write 13 empty category templates.")
     parser.add_argument("--init-example", nargs="?", const=DEFAULT_EXAMPLE_PATH, default=None, help="Write empty structural example file.")
     parser.add_argument("--categories", action="store_true", help="List all 13 target categories with authoring guidance and counts.")
+    parser.add_argument("--plan", action="store_true", help="Show live 13-category shortfall plan & recommended supervised token budget per example.")
     parser.add_argument("--interactive", action="store_true", help="Interactive multi-line Q&A authoring wizard (stages PENDING_REVIEW).")
     parser.add_argument("--import-file", dest="import_file", type=str, default=None, help="JSON or JSONL file to validate and stage as PENDING_REVIEW.")
     parser.add_argument("--submit", action="store_true", help="Submit a single owner-authored Q&A directly via flags.")
@@ -548,6 +592,20 @@ def main() -> None:
     parser.add_argument("--id", type=str, default=None)
     parser.add_argument("--dry-run", action="store_true", help="Validate and preview without modifying pending queue.")
     args = parser.parse_args()
+
+    if args.plan:
+        plan = build_shortfall_plan()
+        print(
+            f"[ContributionPlan] status={plan['dataset_status']} approved={plan['approved_records']}/500 "
+            f"tokens={plan['supervised_tokens']}/100000 pending={plan['pending_review_count']}"
+        )
+        print(
+            f"  Remaining: {plan['records_shortfall']} records, {plan['supervised_tokens_shortfall']} supervised tokens "
+            f"(~{plan['recommended_avg_supervised_tokens_per_new_record']} supervised tokens avg/record)"
+        )
+        for row in plan["categories"]:
+            print(f"  - [{row['priority']:16s}] {row['slug']:26s} | approved={row['approved']:3d} | pending={row['pending']:3d}")
+        return
 
     if args.categories:
         prog_path = os.path.join(PROJECT_ROOT, "data", "reports", "moon_chat_dataset_progress.json")

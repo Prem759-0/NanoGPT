@@ -1,7 +1,12 @@
 {
-  "schema_version": "phase_2_7_9_dataset_progress_v2",
-  "generated_at_utc": "2026-11-28T18:18:08.174442+00:00",
+  "schema_version": "phase_2_8_dataset_progress_v3",
+  "generated_at_utc": "2026-12-05T11:02:55.307361+00:00",
+  "read_only": true,
   "dataset_status": "DATASET_NOT_READY",
+  "training_status": "TRAINING_LOCKED",
+  "training_locked": true,
+  "authorized_by_prem": false,
+  "active_ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "eligible_for_production_training": false,
   "targets": {
     "min_total_records": 500,
@@ -29,6 +34,8 @@
     "approval_status_distribution": {
       "IMMUTABLE_BASELINE": 22
     },
+    "immutable_baseline_count": 22,
+    "curated_approved_count": 0,
     "license_distribution": {
       "CustomSovereign": 6,
       "CC-BY-SA-4.0": 15,
@@ -49,6 +56,22 @@
       "reasoning_problem_solving": 1,
       "helpful_conversational": 2
     },
+    "missing_or_zero_categories": [
+      "general_knowledge",
+      "python",
+      "javascript",
+      "html_css",
+      "web_development"
+    ],
+    "underrepresented_categories": [
+      "basic_science",
+      "mathematics",
+      "programming_fundamentals",
+      "ai_ml_fundamentals",
+      "instruction_following",
+      "reasoning_problem_solving",
+      "helpful_conversational"
+    ],
     "category_raw_distribution": {
       "beginner_educational": 1,
       "physics": 1,
@@ -89,10 +112,34 @@
       "total_leakage_events": 0
     }
   },
+  "splits": {
+    "train": {
+      "count": 18,
+      "target": 400,
+      "completion_pct": 4.5,
+      "shortfall": 382
+    },
+    "val": {
+      "count": 2,
+      "target": 50,
+      "completion_pct": 4.0,
+      "shortfall": 48
+    },
+    "test": {
+      "count": 2,
+      "target": 50,
+      "completion_pct": 4.0,
+      "shortfall": 48
+    }
+  },
   "review_queue": {
     "pending_review_count": 20,
     "pending_malformed_lines": 0,
+    "approved_records_count": 22,
+    "immutable_baseline_count": 22,
+    "curated_approved_count": 0,
     "rejected_count": 0,
+    "rejected_malformed_lines": 0,
     "registered_sources_count": 20,
     "pending_category_13_distribution": {
       "general_knowledge": 1,
@@ -116,6 +163,39 @@
       "SOURCE_DERIVED_EDUCATIONAL_SUMMARY": 20
     }
   },
+  "integrity": {
+    "cross_split_leakage_events": 0,
+    "cross_split_leakage_breakdown": {
+      "sha256_overlap": {
+        "train_val": 0,
+        "train_test": 0,
+        "val_test": 0
+      },
+      "normalized_prompt_overlap": {
+        "train_val": 0,
+        "train_test": 0,
+        "val_test": 0
+      },
+      "normalized_assistant_reply_overlap": {
+        "train_val": 0,
+        "train_test": 0,
+        "val_test": 0
+      },
+      "public_source_url_overlap": {
+        "train_val": 0,
+        "train_test": 0,
+        "val_test": 0
+      },
+      "total_leakage_events": 0
+    },
+    "repeated_answer_templates_count": 0,
+    "disallowed_production_records": 0,
+    "deterministic_template_quarantined_records": 1100,
+    "scaled_chat_cross_split_reply_leakage": 105,
+    "synthetic_records_in_production": 0,
+    "ai_generated_records_in_production": 0,
+    "unverified_records_in_production": 0
+  },
   "shortfall": {
     "qualifying_records_shortfall": 478,
     "train_records_shortfall": 382,
@@ -126,6 +206,70 @@
   },
   "completion_pct": {
     "records_pct": 4.4,
-    "supervised_tokens_pct": 7.2
+    "supervised_tokens_pct": 7.2,
+    "total_tokens_pct": 9.45
+  },
+  "historical_preflight_discrepancy": {
+    "historical_report": {
+      "exists": true,
+      "path": "data/reports/moon_preflight_audit.json",
+      "reconciliation_status": "HISTORICAL_STALE_SUPERSEDED",
+      "preserved_as_historical_evidence": true,
+      "reported_status": "PRODUCTION_PREFLIGHT_VERIFIED",
+      "reported_passed": true,
+      "reported_total_records": 1100,
+      "reported_split_counts": {
+        "train": 990,
+        "val": 50,
+        "test": 60
+      },
+      "reported_test_manifest": "datasets/manifests/scaled_chat_test.jsonl",
+      "responsible_legacy_config": "training/chat/phase_2_4_t4_pilot.yaml",
+      "responsible_legacy_script": "scripts/preflight_pilot_training.py",
+      "reason_stale": "Phase 2.4.8 preflight ran against development template corpus scaled_chat_* (1,100 DETERMINISTIC_TEMPLATE records, 105 cross-split reply leakages) using pre-Phase-2.7.7 template schema checks rather than genuine prod_chat_* manifests."
+    },
+    "current_preflight_report": {
+      "exists": true,
+      "path": "data/reports/moon_chat_preflight_readiness.json",
+      "status": "DATASET_NOT_READY",
+      "dataset_status": "DATASET_NOT_READY",
+      "training_status": "TRAINING_LOCKED",
+      "verified_genuine_records": 22,
+      "verified_supervised_tokens": 7199,
+      "generated_at_utc": "2026-12-05T11:02:49.943715+00:00"
+    }
+  },
+  "preflight_reconciliation": {
+    "in_sync": true,
+    "current_preflight_report": {
+      "exists": true,
+      "path": "data/reports/moon_chat_preflight_readiness.json",
+      "status": "DATASET_NOT_READY",
+      "dataset_status": "DATASET_NOT_READY",
+      "training_status": "TRAINING_LOCKED",
+      "verified_genuine_records": 22,
+      "verified_supervised_tokens": 7199,
+      "generated_at_utc": "2026-12-05T11:02:49.943715+00:00"
+    }
+  },
+  "manifests": {
+    "train": {
+      "path": "datasets/manifests/prod_chat_train.jsonl",
+      "exists": true,
+      "sha256": "c551a384b5225a40970e0623ff75fa57f5b9d2b1a9f313a56631e0818b152c8e",
+      "records_count": 18
+    },
+    "val": {
+      "path": "datasets/manifests/prod_chat_val.jsonl",
+      "exists": true,
+      "sha256": "0c12e3cfc4802af19d0d02e69e1ff996c4a9c1c5d08da4d50f581f86ad4fabfd",
+      "records_count": 2
+    },
+    "test": {
+      "path": "datasets/manifests/prod_chat_test.jsonl",
+      "exists": true,
+      "sha256": "4792cbf8dc06d4bf7e1d606fd56314bb953ef2653af29d5e50669457ea75ac00",
+      "records_count": 2
+    }
   }
 }

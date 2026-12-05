@@ -15,7 +15,7 @@ from webapp.schemas import (
     AddMemoryRequest, SelfTrainRequest,
     DocumentGenRequest, DocumentGenResponse, DocumentParseRequest, DocumentParseResponse,
     MultimodalDispatchRequest, MultimodalDispatchResponse,
-    SandboxExecuteRequest, SandboxExecuteResponse
+    SandboxExecuteRequest, SandboxExecuteResponse, DatasetProgressResponse
 )
 from webapp.model_service import ModelService, ModelNotTrainedException
 from webapp.image_service import ImageService
@@ -146,6 +146,38 @@ async def get_model_info():
     """
     info = model_service.get_info()
     return ModelInfoResponse(**info)
+
+@app.get("/api/dataset/progress", response_model=DatasetProgressResponse)
+def get_dataset_progress():
+    """
+    Strictly read-only endpoint returning live Moon AI verified dataset progress,
+    split readiness, 13-category coverage, staging review queue counts, leakage &
+    provenance integrity, and historical preflight reconciliation.
+    Never triggers training, never mutates manifests, and fails closed with HTTP 503
+    if verified production manifests, tokenizer, or staging metadata are corrupt/missing.
+    """
+    from datasets.chat.truth_audit import build_live_dataset_progress_payload
+
+    project_root = getattr(app.state, "dataset_progress_base_dir", None) or os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..")
+    )
+    try:
+        payload = build_live_dataset_progress_payload(
+            base_dir=project_root,
+            strict=True,
+            use_cache=False,
+        )
+        return DatasetProgressResponse(**payload)
+    except Exception as exc:
+        logger.error("Dataset progress audit unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "DATASET_PROGRESS_UNAVAILABLE",
+                "message": f"Verified dataset manifests or audit inputs unavailable or corrupt: {exc}",
+                "read_only": True,
+            },
+        )
 
 @app.get("/api/models")
 async def list_models():

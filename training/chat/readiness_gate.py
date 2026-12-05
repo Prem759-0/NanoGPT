@@ -52,6 +52,7 @@ from datasets.chat.schema import (
     PROVENANCE_PENDING
 )
 from datasets.chat.tokenizer import SovereignTokenizer
+from datasets.chat.truth_audit import verify_production_manifest_group
 from model import GPTConfig, GPT
 from training.chat.dataset import SovereignChatDataset
 
@@ -118,11 +119,12 @@ class ChatReadinessGate:
         self.root_dir = root_dir
         self.pilot_min_records = pilot_min_records
         self.pilot_min_tokens = pilot_min_tokens
-        self.train_manifest = train_manifest or os.path.join(root_dir, "datasets", "manifests", "chat_train.jsonl")
-        self.val_manifest = val_manifest or os.path.join(root_dir, "datasets", "manifests", "chat_val.jsonl")
-        self.test_manifest = test_manifest or os.path.join(root_dir, "datasets", "manifests", "chat_test.jsonl")
+        self.train_manifest = train_manifest or os.path.join(root_dir, "datasets", "manifests", "prod_chat_train.jsonl")
+        self.val_manifest = val_manifest or os.path.join(root_dir, "datasets", "manifests", "prod_chat_val.jsonl")
+        self.test_manifest = test_manifest or os.path.join(root_dir, "datasets", "manifests", "prod_chat_test.jsonl")
         self.tokenizer_path = os.path.join(root_dir, "models", "chat", "tokenizer.json")
-        default_cfg = os.path.join(root_dir, "training", "chat", "config.yaml")
+        default_release_cfg = os.path.join(root_dir, "training", "chat", "v0_1_t4_release_config.yaml")
+        default_cfg = default_release_cfg if (os.path.exists(default_release_cfg) or not os.path.exists(os.path.join(root_dir, "training", "chat", "config.yaml"))) else os.path.join(root_dir, "training", "chat", "config.yaml")
         self.config_path = config_path or default_cfg
         if not os.path.isabs(self.config_path):
             self.config_path = os.path.join(root_dir, self.config_path)
@@ -171,7 +173,19 @@ class ChatReadinessGate:
             smoke_scale_ok = False
             smoke_errs.append(f"Test records ({len(test_recs)}) < smoke test threshold ({SMOKE_TEST_MIN_TEST_RECORDS}).")
 
-        # CHECK 2: Provenance & Attribution Integrity
+        # CHECK 2: Strict Genuine Production Provenance, Approval & Licensing (Phase 2.8 Hardened)
+        # Blocks DETERMINISTIC_TEMPLATE, SYNTHETIC_FIXTURE, AI_GENERATED, UNVERIFIED,
+        # missing/unapproved approval_status, missing attribution, disallowed licenses, and boilerplate repetition.
+        truth_check = verify_production_manifest_group(
+            train_path=self.train_manifest,
+            val_path=self.val_manifest,
+            test_path=self.test_manifest,
+            tokenizer_path=self.tokenizer_path,
+            require_scale=False,
+        )
+        truth_audit = truth_check["audit"]
+        leakage_info = truth_audit.get("cross_split_leakage", {})
+
         prov_ok = True
         prov_errs = []
         for r in all_recs:
@@ -180,15 +194,36 @@ class ChatReadinessGate:
                 prov_ok = False
                 prov_errs.append(f"Record '{r.get('id')}': {err}")
 
+        # Propagate strict genuine-data provenance, approval, license, and boilerplate blockers
+        for b in truth_check.get("blockers", []):
+            if "Cross-split leakage" in b or "Missing required" in b:
+                continue
+            prov_ok = False
+            if b not in prov_errs:
+                prov_errs.append(b)
+
+        qualifying_genuine_records = truth_audit.get("qualifying_production_genuine_records", 0)
+        if all_recs and qualifying_genuine_records != len(all_recs):
+            prov_ok = False
+            msg = (
+                f"Only {qualifying_genuine_records}/{len(all_recs)} records qualify as verified genuine production data "
+                f"(disallowed={truth_audit.get('disallowed_production_records', 0)})."
+            )
+            if msg not in prov_errs:
+                prov_errs.append(msg)
+
         results["checks"]["provenance_and_licensing"] = {
             "passed": prov_ok,
+            "qualifying_genuine_records": qualifying_genuine_records,
+            "disallowed_production_records": truth_audit.get("disallowed_production_records", 0),
+            "taxonomy_counts": truth_audit.get("taxonomy_counts", {}),
             "errors": prov_errs
         }
         if not prov_ok:
             results["blockers"].extend(prov_errs)
 
-        # CHECK 3: Anti-Leakage Split Independence
-        leak_ok = True
+        # CHECK 3: Anti-Leakage Split Independence (hashes, prompts, normalized assistant replies, source URLs)
+        leak_ok = (leakage_info.get("total_leakage_events", 0) == 0)
         leak_errs = []
         train_hashes = {r.get("sha256") for r in train_recs}
         val_hashes = {r.get("sha256") for r in val_recs}
@@ -218,18 +253,37 @@ class ChatReadinessGate:
             leak_ok = False
             leak_errs.append("Prompt text overlap between val and test splits.")
 
+        reply_overlap_raw = leakage_info.get("normalized_assistant_reply_overlap", 0)
+        reply_overlap_count = sum(reply_overlap_raw.values()) if isinstance(reply_overlap_raw, dict) else int(reply_overlap_raw or 0)
+        if reply_overlap_count > 0:
+            leak_ok = False
+            leak_errs.append(
+                f"Assistant response overlap across splits ({reply_overlap_count} collisions)."
+            )
+        url_overlap_raw = leakage_info.get("public_source_url_overlap", 0)
+        url_overlap_count = sum(url_overlap_raw.values()) if isinstance(url_overlap_raw, dict) else int(url_overlap_raw or 0)
+        if url_overlap_count > 0:
+            leak_ok = False
+            leak_errs.append(
+                f"Public source URL overlap across splits ({url_overlap_count} collisions)."
+            )
+        if not leak_ok and not leak_errs:
+            leak_errs.append(f"Cross-split leakage detected: {leakage_info}")
+
         results["checks"]["cross_split_leakage"] = {
             "passed": leak_ok,
+            "details": leakage_info,
             "errors": leak_errs
         }
         if not leak_ok:
             results["blockers"].extend(leak_errs)
 
-        # CHECK 4: Tokenizer Validity & Total Token Count
+        # CHECK 4: Tokenizer Validity & Supervised / ChatML Token Counts
         tok_ok = True
         tok_errs = []
         tokenizer = None
-        total_tokens = 0
+        total_chatml_tokens = 0
+        supervised_tokens = 0
         if not os.path.exists(self.tokenizer_path):
             tok_ok = False
             tok_errs.append(f"Tokenizer not found at: {self.tokenizer_path}")
@@ -239,20 +293,29 @@ class ChatReadinessGate:
                 if tokenizer.vocab_size < 512:
                     tok_ok = False
                     tok_errs.append(f"Tokenizer vocab size ({tokenizer.vocab_size}) < 512.")
-                for rec in all_recs:
-                    t_ids = tokenizer.encode_chat(rec.get("messages", []))
-                    total_tokens += len(t_ids)
-                if total_tokens < SMOKE_TEST_MIN_TOTAL_TOKENS:
+                token_stats = truth_audit.get("token_stats", {})
+                total_chatml_tokens = int(token_stats.get("total_chatml_tokens", 0))
+                supervised_tokens = int(token_stats.get("assistant_supervised_tokens", 0))
+                if total_chatml_tokens == 0 and all_recs:
+                    for rec in all_recs:
+                        t_ids = tokenizer.encode_chat(rec.get("messages", []))
+                        total_chatml_tokens += len(t_ids)
+                if supervised_tokens < SMOKE_TEST_MIN_TOTAL_TOKENS:
                     tok_ok = False
-                    tok_errs.append(f"Total tokens ({total_tokens}) < smoke test threshold ({SMOKE_TEST_MIN_TOTAL_TOKENS}).")
+                    tok_errs.append(
+                        f"Supervised assistant tokens ({supervised_tokens}) < smoke test threshold ({SMOKE_TEST_MIN_TOTAL_TOKENS})."
+                    )
             except Exception as e:
                 tok_ok = False
                 tok_errs.append(f"Tokenizer failed verification: {e}")
 
+        total_tokens = supervised_tokens
         results["checks"]["tokenizer_and_token_count"] = {
             "passed": tok_ok,
             "vocab_size": tokenizer.vocab_size if tokenizer else 0,
-            "total_tokens": total_tokens,
+            "total_tokens": supervised_tokens,
+            "supervised_assistant_tokens": supervised_tokens,
+            "total_chatml_tokens": total_chatml_tokens,
             "errors": tok_errs
         }
         if not tok_ok:
@@ -389,12 +452,18 @@ class ChatReadinessGate:
         # CHECK 8: Meaningful Pilot Scale Evaluation
         # All four sub-criteria must pass for READY_FOR_PILOT.
         # These thresholds must NEVER be lowered.
-        pilot_scale_ok = True
+        pilot_scale_ok = prov_ok and leak_ok
         pilot_scale_errors = []
-        if len(all_recs) < self.pilot_min_records:
+        if not prov_ok:
+            pilot_scale_errors.append(
+                f"Genuine verified records ({qualifying_genuine_records}) failed provenance/approval checks."
+            )
+        if not leak_ok:
+            pilot_scale_errors.append("Cross-split leakage check failed.")
+        if qualifying_genuine_records < self.pilot_min_records:
             pilot_scale_ok = False
             pilot_scale_errors.append(
-                f"Total eligible records ({len(all_recs)}) < pilot minimum ({self.pilot_min_records})."
+                f"Total eligible records ({qualifying_genuine_records}) < pilot minimum ({self.pilot_min_records})."
             )
         if len(train_recs) < self.pilot_min_train:
             pilot_scale_ok = False
@@ -420,7 +489,8 @@ class ChatReadinessGate:
             )
         results["checks"]["pilot_scale_evaluation"] = {
             "passed": pilot_scale_ok,
-            "total_records": len(all_recs),
+            "total_records": qualifying_genuine_records,
+            "raw_total_records": len(all_recs),
             "required_records": self.pilot_min_records,
             "train_records": len(train_recs),
             "required_train_records": self.pilot_min_train,
@@ -429,6 +499,8 @@ class ChatReadinessGate:
             "test_records": len(test_recs),
             "required_test_records": self.pilot_min_test,
             "total_tokens": total_tokens,
+            "supervised_assistant_tokens": supervised_tokens,
+            "total_chatml_tokens": total_chatml_tokens,
             "required_tokens": self.pilot_min_tokens,
             "errors": pilot_scale_errors
         }

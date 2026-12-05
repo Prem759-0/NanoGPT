@@ -24,8 +24,18 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from datasets.chat.quality_gate import check_license_permissibility
-from datasets.chat.schema import APPROVAL_STATUS_PENDING, canonicalize_category
-from datasets.chat.truth_audit import _safe_relpath, file_sha256
+from datasets.chat.schema import (
+    APPROVAL_STATUS_APPROVED,
+    APPROVAL_STATUS_PENDING,
+    APPROVAL_STATUS_REJECTED,
+    SUPPORTED_CHAT_CATEGORIES,
+    canonicalize_category,
+)
+from datasets.chat.truth_audit import (
+    _safe_relpath,
+    build_live_dataset_progress_payload,
+    file_sha256,
+)
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_SOURCES_DIR = os.path.join(PROJECT_ROOT, "datasets", "sources")
@@ -339,15 +349,134 @@ OPEN_EDUCATIONAL_TOPICS: List[Tuple[str, str, str]] = [
 ]
 
 
+# Additional curated open-licensed Wikimedia topics targeting the 5 underrepresented / zero-count
+# public-knowledge and web/Python categories (still strictly staged as PENDING_REVIEW, zero fake answers).
+UNDERREPRESENTED_CATEGORY_TOPICS: List[Tuple[str, str, str]] = [
+    ("World_Wide_Web", "web_development", "Explain how the World Wide Web evolved and how clients, URLs, and servers work together."),
+    ("Web_browser", "web_development", "What are the main components of a modern web browser engine and rendering pipeline?"),
+    ("Document_Object_Model", "javascript", "What is the Document Object Model (DOM) and how does JavaScript interact with web page nodes?"),
+    ("JSON", "javascript", "Explain the JSON data interchange format, its supported data types, and common parsing pitfalls."),
+    ("Cascading_Style_Sheets", "html_css", "Compare CSS specificity, inheritance, and the cascade order in frontend styling."),
+    ("Responsive_web_design", "html_css", "What principles make a web layout responsive across desktop, tablet, and mobile viewports?"),
+    ("Python_syntax_and_semantics", "python", "Explain Python's indentation-based block syntax, dynamic typing, and core data structures."),
+    ("List_comprehension", "python", "How do Python list comprehensions express filtering and mapping cleanly compared to loops?"),
+    ("Printing_press", "general_knowledge", "Why was the movable-type printing press a turning point in the spread of scientific knowledge?"),
+    ("Scientific_method", "general_knowledge", "Outline the steps of the scientific method and why falsifiability matters."),
+]
+
+
+def verify_source_registry_integrity(
+    registry_path: str = DEFAULT_REGISTRY_PATH,
+    base_dir: str = PROJECT_ROOT,
+) -> Dict[str, Any]:
+    """
+    Audits datasets/sources/source_registry.json for license permissibility, required
+    attribution metadata, share-alike URL coverage, and cached artifact SHA-256 integrity.
+    """
+    if not os.path.isfile(registry_path):
+        return {"valid": False, "sources_checked": 0, "errors": [f"Registry missing: {registry_path}"]}
+    reg = load_source_registry(registry_path)
+    sources = reg.get("sources") or {}
+    errors: List[str] = []
+    warnings: List[str] = []
+    verified_cached = 0
+    allowed_statuses = {APPROVAL_STATUS_PENDING, APPROVAL_STATUS_APPROVED, APPROVAL_STATUS_REJECTED, "IMMUTABLE_BASELINE"}
+
+    for sid, entry in sorted(sources.items()):
+        src_url = str(entry.get("source_url") or "")
+        lic = str(entry.get("license") or "")
+        lic_ok, lic_err = check_license_permissibility(lic, src_url)
+        if not lic_ok:
+            errors.append(f"{sid}: {lic_err}")
+        if not str(entry.get("license_url") or "").startswith("https://"):
+            errors.append(f"{sid}: missing https license_url metadata.")
+        if not str(entry.get("attribution") or "").strip():
+            errors.append(f"{sid}: missing attribution text.")
+        declared_sha = str(entry.get("original_file_sha256") or "")
+        if len(declared_sha) != 64:
+            errors.append(f"{sid}: invalid original_file_sha256 length.")
+        if entry.get("approval_status") not in allowed_statuses:
+            errors.append(f"{sid}: invalid approval_status '{entry.get('approval_status')}'.")
+
+        rel_cache = entry.get("raw_cache_relpath")
+        if rel_cache:
+            abs_cache = rel_cache if os.path.isabs(rel_cache) else os.path.join(base_dir, rel_cache)
+            if os.path.isfile(abs_cache):
+                actual_sha = file_sha256(abs_cache)
+                if actual_sha != declared_sha:
+                    errors.append(f"{sid}: cached artifact SHA mismatch (expected={declared_sha[:12]}, got={actual_sha[:12]}).")
+                else:
+                    verified_cached += 1
+            else:
+                warnings.append(f"{sid}: raw cache file not present locally ({rel_cache}).")
+
+    return {
+        "valid": len(errors) == 0,
+        "sources_checked": len(sources),
+        "verified_cached_artifacts": verified_cached,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def select_acquisition_topics(
+    *,
+    category_filter: Optional[str] = None,
+    missing_categories_only: bool = False,
+    include_priority_expansion: bool = False,
+    base_dir: str = PROJECT_ROOT,
+) -> List[Tuple[str, str, str]]:
+    """Selects open educational Wikimedia topics optionally filtered by category or zero-count gaps."""
+    candidates: List[Tuple[str, str, str]] = list(OPEN_EDUCATIONAL_TOPICS)
+    if include_priority_expansion or missing_categories_only:
+        seen_titles = {t for t, _, _ in candidates}
+        for item in UNDERREPRESENTED_CATEGORY_TOPICS:
+            if item[0] not in seen_titles:
+                candidates.append(item)
+                seen_titles.add(item[0])
+
+    target_cats = None
+    if missing_categories_only:
+        prog = build_live_dataset_progress_payload(base_dir=base_dir, strict=False, use_cache=True)
+        dist = prog.get("current_approved_production", {}).get("category_13_distribution", {})
+        target_cats = {k for k in SUPPORTED_CHAT_CATEGORIES if int(dist.get(k, 0)) == 0}
+        if not target_cats:
+            target_cats = {k for k in SUPPORTED_CHAT_CATEGORIES if int(dist.get(k, 0)) < 5}
+
+    if category_filter:
+        canon = canonicalize_category(category_filter)
+        if canon not in SUPPORTED_CHAT_CATEGORIES:
+            raise ValueError(f"Unsupported category filter '{category_filter}'.")
+        target_cats = {canon} if target_cats is None else (target_cats & {canon})
+
+    if target_cats is not None:
+        candidates = [item for item in candidates if canonicalize_category(item[1]) in target_cats]
+    return candidates
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Moon Chat Permitted Source Acquisition & Registry CLI")
     parser.add_argument("--fetch-open-batch", action="store_true", help="Fetch curated CC-BY-SA-4.0 Wikipedia topic references into PENDING_REVIEW staging.")
+    parser.add_argument("--category-filter", type=str, default=None, help="Limit --fetch-open-batch to one of the 13 Moon Chat categories.")
+    parser.add_argument("--missing-categories-only", action="store_true", help="Target zero-count/underrepresented approved categories in --fetch-open-batch.")
+    parser.add_argument("--priority-expansion", action="store_true", help="Include extra underrepresented web/Python/general-knowledge Wikimedia topics.")
+    parser.add_argument("--verify-registry", action="store_true", help="Audit source_registry.json licenses, attributions, and SHA-256 cached artifacts.")
     parser.add_argument("--wiki-title", type=str, default=None, help="Fetch a single Wikipedia article summary by title.")
     parser.add_argument("--category", type=str, default="general_knowledge", help="Category slug for --wiki-title.")
     parser.add_argument("--prompt", type=str, default=None, help="Study prompt for conversion draft.")
     parser.add_argument("--list-sources", action="store_true", help="List registered sources.")
     parser.add_argument("--refresh", action="store_true", help="Re-fetch even if source_id already exists in registry.")
     args = parser.parse_args()
+
+    if args.verify_registry:
+        audit = verify_source_registry_integrity()
+        print(
+            f"[AcquisitionRegistry] valid={audit['valid']} sources={audit['sources_checked']} "
+            f"verified_cache={audit['verified_cached_artifacts']} errors={len(audit['errors'])}"
+        )
+        for err in audit["errors"]:
+            print(f"  [ERROR] {err}")
+        return
 
     if args.list_sources:
         reg = load_source_registry()
@@ -363,10 +492,16 @@ def main() -> None:
         return
 
     if args.fetch_open_batch:
+        topics = select_acquisition_topics(
+            category_filter=args.category_filter,
+            missing_categories_only=args.missing_categories_only,
+            include_priority_expansion=args.priority_expansion,
+        )
+        print(f"[Acquisition] Selected {len(topics)} open-licensed topics (staged strictly as PENDING_REVIEW)...")
         fetched = 0
         cached = 0
         errors = 0
-        for title, cat, prompt in OPEN_EDUCATIONAL_TOPICS:
+        for title, cat, prompt in topics:
             try:
                 res = fetch_wikipedia_source(urllib.parse.unquote(title), cat, prompt, refresh=args.refresh)
                 if res["status"] == "FETCHED":

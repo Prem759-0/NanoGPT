@@ -70,7 +70,8 @@ from teacher.factory.curator import (
 from training.chat.readiness_gate import (
     ChatReadinessGate,
     STATUS_READY_FOR_PILOT,
-    STATUS_ENGINEERING_SMOKE_TEST_ONLY
+    STATUS_ENGINEERING_SMOKE_TEST_ONLY,
+    STATUS_PROVENANCE_PENDING,
 )
 from model import GPT, GPTConfig
 
@@ -243,9 +244,9 @@ class TestStage215TeacherQualificationAndCorpus(unittest.TestCase):
         self.assertEqual(len(train_prompts.intersection(test_prompts)), 0, "Train and Test prompt collision!")
         self.assertEqual(len(val_prompts.intersection(test_prompts)), 0, "Val and Test prompt collision!")
 
-    # 10. Readiness Gate Transition to READY_FOR_PILOT on Expanded Corpus & Smoke Test Preservation
+    # 10. Readiness Gate Blocks Legacy Deterministic Expanded Corpus & Preserves Smoke Test
     def test_chat_readiness_gate_transition_to_ready_for_pilot(self):
-        """Readiness gate evaluates the expanded corpus and reports READY_FOR_PILOT with 0 blockers."""
+        """Phase 2.8 alignment: deterministic-template expanded corpus must NOT pass production READY_FOR_PILOT."""
         gate_expanded = ChatReadinessGate(
             train_manifest=EXPANDED_TRAIN_MANIFEST,
             val_manifest=EXPANDED_VAL_MANIFEST,
@@ -253,13 +254,12 @@ class TestStage215TeacherQualificationAndCorpus(unittest.TestCase):
         )
         report = gate_expanded.run_all_checks()
 
-        self.assertEqual(report["status"], STATUS_READY_FOR_PILOT, f"Expected READY_FOR_PILOT, got {report['status']}")
-        self.assertEqual(len(report["blockers"]), 0, f"Unexpected blockers: {report['blockers']}")
-        self.assertTrue(report["checks"]["pilot_scale_evaluation"]["passed"])
-        self.assertTrue(report["checks"]["provenance_and_licensing"]["passed"])
-        self.assertTrue(report["checks"]["cross_split_leakage"]["passed"])
+        self.assertFalse(report["passed"], "DETERMINISTIC_CURRICULUM_TEMPLATE expanded corpus must fail production gate.")
+        self.assertEqual(report["status"], STATUS_PROVENANCE_PENDING, f"Expected PROVENANCE_PENDING, got {report['status']}")
+        self.assertFalse(report["checks"]["provenance_and_licensing"]["passed"])
+        self.assertGreaterEqual(report["checks"]["pilot_scale_evaluation"]["raw_total_records"], 500)
 
-        # Also confirm default baseline manifests remain preserved at ENGINEERING_SMOKE_TEST_ONLY
+        # Also confirm default genuine baseline manifests remain preserved at ENGINEERING_SMOKE_TEST_ONLY
         gate_default = ChatReadinessGate()
         rep_def = gate_default.run_all_checks()
         self.assertEqual(rep_def["status"], STATUS_ENGINEERING_SMOKE_TEST_ONLY)

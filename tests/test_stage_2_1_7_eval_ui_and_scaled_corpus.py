@@ -175,17 +175,19 @@ class TestStage217EvalUiAndScaledCorpus(unittest.TestCase):
         self.assertEqual(len(val_hashes & test_hashes), 0, "Val and Test splits share overlapping hashes!")
 
     def test_07_scaled_corpus_readiness_gate_certification(self):
-        """Certifies that the scaled manifests pass ChatReadinessGate with READY_FOR_PILOT and 0 blockers."""
+        """Phase 2.8 alignment: certifies that deterministic-template scaled_chat_* CANNOT pass production READY_FOR_PILOT."""
         gate = ChatReadinessGate(
             train_manifest=SCALED_TRAIN,
             val_manifest=SCALED_VAL,
             test_manifest=SCALED_TEST
         )
         res = gate.run_all_checks()
-        self.assertEqual(res["status"], STATUS_READY_FOR_PILOT,
-                         f"Readiness gate failed on scaled corpus: {res.get('blockers')}")
-        self.assertEqual(len(res.get("blockers", [])), 0,
-                         f"Expected 0 blockers on scaled corpus, got: {res.get('blockers')}")
+        self.assertNotEqual(res["status"], STATUS_READY_FOR_PILOT,
+                            "Deterministic-template scaled corpus must NEVER reach READY_FOR_PILOT.")
+        self.assertFalse(res["passed"])
+        self.assertGreater(len(res.get("blockers", [])), 0)
+        self.assertFalse(res["checks"]["provenance_and_licensing"]["passed"])
+        self.assertFalse(res["checks"]["cross_split_leakage"]["passed"])
 
     def test_08_scaled_corpus_ast_syntax_and_provenance(self):
         """Certifies that all code blocks in scaled corpus pass AST parsing and have correct provenance."""
