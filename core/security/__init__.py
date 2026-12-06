@@ -30,6 +30,16 @@ from core.security.training_attestation import (
     create_test_training_attestation,
     VALID_TRAINING_PROVENANCE_TIERS,
 )
+from core.security.secret_hygiene import (
+    MissingDatabaseURLError,
+    SecretScanFinding,
+    load_dotenv_defaults,
+    redact_database_url,
+    is_placeholder_database_url,
+    resolve_required_database_url,
+    scan_text_for_secrets,
+    scan_files_for_real_secrets,
+)
 
 __all__ = [
     "SensitiveDataFilter",
@@ -51,4 +61,12 @@ __all__ = [
     "verify_training_attestation",
     "create_test_training_attestation",
     "VALID_TRAINING_PROVENANCE_TIERS",
+    "MissingDatabaseURLError",
+    "SecretScanFinding",
+    "load_dotenv_defaults",
+    "redact_database_url",
+    "is_placeholder_database_url",
+    "resolve_required_database_url",
+    "scan_text_for_secrets",
+    "scan_files_for_real_secrets",
 ]

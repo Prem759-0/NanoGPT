@@ -7,20 +7,16 @@ from datetime import datetime
 from contextlib import contextmanager
 from typing import List, Dict, Any, Optional
 
+from core.security.secret_hygiene import load_dotenv_defaults, redact_database_url
+
 logger = logging.getLogger("nanogpt-lab")
 
 # Auto-load .env from root if present
 _env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
-if os.path.exists(_env_path):
-    try:
-        with open(_env_path, "r", encoding="utf-8") as _f:
-            for _line in _f:
-                _line = _line.strip()
-                if _line and not _line.startswith("#") and "=" in _line:
-                    _k, _v = _line.split("=", 1)
-                    os.environ.setdefault(_k.strip(), _v.strip())
-    except Exception as _e:
-        logger.warning(f"Failed to parse .env file: {_e}")
+try:
+    load_dotenv_defaults(_env_path)
+except Exception as _e:
+    logger.warning(f"Failed to parse .env file: {_e}")
 
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "chats.db"))
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -134,7 +130,8 @@ class Database:
                             logger.warning(f"Failed to connect to Neon ({e}). Falling back to SQLite per allow_sqlite_fallback=True policy.")
                             self.is_postgres = False
                         else:
-                            raise RuntimeError(f"Failed to connect to PostgreSQL ({self.db_url}): {e}. Silent SQLite fallback is disabled.")
+                            safe_url = redact_database_url(self.db_url)
+                            raise RuntimeError(f"Failed to connect to PostgreSQL ({safe_url}): {e}. Silent SQLite fallback is disabled.")
 
             if self.is_postgres and self._pg_conn is not None:
                 yield self._pg_conn
@@ -255,7 +252,8 @@ class Database:
                     logger.error(f"Failed to initialize PostgreSQL schema: {e}. Falling back to SQLite per allow_sqlite_fallback=True policy.")
                     self.is_postgres = False
                 else:
-                    raise RuntimeError(f"Failed to initialize PostgreSQL schema ({self.db_url}): {e}. Silent SQLite fallback is disabled.")
+                    safe_url = redact_database_url(self.db_url)
+                    raise RuntimeError(f"Failed to initialize PostgreSQL schema ({safe_url}): {e}. Silent SQLite fallback is disabled.")
 
         # SQLite Schema
         conn = self._get_sqlite_connection()

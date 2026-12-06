@@ -48,7 +48,7 @@ This guide will walk you through deploying **Moon AI** to the cloud so it runs a
 
 4. **Add Environment Variables**:
    Under **Environment Variables**, add:
-   * `VITE_CLERK_PUBLISHABLE_KEY`: `pk_test_cG9ldGljLXJhcHRvci00MjM0LmNsZXJrLmFjY291bnRzLmRldiQ`
+   * `VITE_CLERK_PUBLISHABLE_KEY`: `pk_test_your_clerk_publishable_key_here`
    * `VITE_API_URL`: *(Leave empty for now, or paste your Cloud Backend URL from Part 2)*
 
 5. Click **"Deploy"**!

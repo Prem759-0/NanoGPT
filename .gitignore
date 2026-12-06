@@ -25,6 +25,16 @@ generated_videos/
 *.gif
 node_modules/
 .env
+.env.*
+!.env.example
+!.env.*.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+*.pem
+*.key
+.secrets/
+secrets/
 models/teachers/checkpoints/*
 !models/teachers/checkpoints/.gitkeep
 data/documents/*
