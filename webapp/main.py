@@ -1,10 +1,13 @@
+import asyncio
+import json
 import os
 import sys
+import threading
 import logging
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Callable
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 
@@ -17,13 +20,19 @@ from webapp.schemas import (
     MultimodalDispatchRequest, MultimodalDispatchResponse,
     SandboxExecuteRequest, SandboxExecuteResponse, DatasetProgressResponse,
     WebReadRequest, WebReadResponse, YouTubeReadRequest, YouTubeReadResponse, YouTubeSegmentItem,
+    RedditReadRequest, RedditReadResponse, WebSearchRequest,
 )
 from core.tools.web import (
     ALLOWED_YOUTUBE_HOSTS,
+    MultiSourceResearcher,
+    RedditReader,
     WebPageReader,
+    WebSearchEngine,
     YouTubeReader,
+    answer_from_reddit_result,
     answer_from_web_result,
     answer_from_youtube_result,
+    classify_web_intent,
 )
 from webapp.model_service import ModelService, ModelNotTrainedException
 from webapp.image_service import ImageService
@@ -62,44 +71,22 @@ multimodal_coordinator = MoonMultimodalCoordinator(
 )
 web_page_reader = WebPageReader()
 youtube_reader = YouTubeReader()
+reddit_reader = RedditReader()
+web_search_engine = WebSearchEngine()
+multi_researcher = MultiSourceResearcher(
+    search_engine=web_search_engine,
+    web_reader=web_page_reader,
+    youtube_reader=youtube_reader,
+    reddit_reader=reddit_reader,
+)
 
 
-def _extract_web_or_youtube_intent(clean_msg: str, history: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Extracts explicit URL / /web / /youtube command or session URL follow-up intent."""
-    import re
-    import urllib.parse
-
-    stripped = re.sub(r"^\[Grok[^\]]*\]:\s*", "", clean_msg, flags=re.I).strip()
-    is_explicit_cmd = bool(re.match(r"^/(?:web|read|youtube)\b", stripped, re.I))
-    body_text = re.sub(r"^/(?:web|read|youtube)\s*", "", stripped, flags=re.I).strip()
-
-    url_match = re.search(r"https?://[^\s<>\"')\]]+", body_text, re.I)
-    if url_match:
-        raw_url = url_match.group(0).rstrip(".,;!?)")
-        question_part = (body_text[:url_match.start()] + " " + body_text[url_match.end():]).strip()
-        host = (urllib.parse.urlsplit(raw_url).hostname or "").lower()
-        is_yt = host in ALLOWED_YOUTUBE_HOSTS or bool(re.match(r"^/youtube\b", stripped, re.I))
-        return {"url": raw_url, "question": question_part or None, "is_youtube": is_yt}
-
-    if is_explicit_cmd and body_text:
-        parts = body_text.split()
-        return {"url": parts[0], "question": " ".join(parts[1:]) or None, "is_youtube": stripped.lower().startswith("/youtube")}
-
-    low = body_text.lower()
-    followup_markers = (
-        "the video", "this video", "that video", "the transcript", "that transcript",
-        "the article", "this article", "that page", "this page", "that website", "that url", "that link",
-    )
-    if any(marker in low for marker in followup_markers):
-        for prev in reversed(history):
-            if prev.get("role") == "assistant" and isinstance(prev.get("meta"), dict):
-                prev_url = prev["meta"].get("source_url")
-                if prev_url:
-                    return {
-                        "url": prev_url,
-                        "question": body_text,
-                        "is_youtube": prev["meta"].get("source_type") == "youtube_video",
-                    }
+def _find_session_research_context(history: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    for prev in reversed(history[-12:]):
+        if prev.get("role") == "assistant" and isinstance(prev.get("meta"), dict):
+            ctx = prev["meta"].get("research_context")
+            if isinstance(ctx, dict) and ctx.get("sources"):
+                return ctx
     return None
 
 
@@ -260,11 +247,17 @@ def switch_model(request: SwitchModelRequest):
     }
 
 
-@app.post("/api/chat", response_model=ChatResponse)
-def chat(request: ChatRequest, req: Request):
+def _execute_chat_turn(
+    request: ChatRequest,
+    req: Request,
+    *,
+    progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+) -> ChatResponse:
     """
-    Generates text using the locally trained nanoGPT/Qwen model with multi-user isolated context.
-    Runs synchronously in Starlette's threadpool so CPU inference never blocks the asyncio loop.
+    Unified Moon Chat router coordinating local deterministic tools, automatic
+    web search / multi-source research, URL/YouTube/Reddit reading, and
+    honest sovereign neural status reporting without duplicate logic.
     """
     if getattr(model_service, "is_test_fixture", False):
         raise HTTPException(
@@ -273,14 +266,23 @@ def chat(request: ChatRequest, req: Request):
         )
 
     user_id = request.user_id or req.headers.get("x-user-id") or "guest"
-    session_id = request.session_id or db.create_session(
-        title=request.message[:28] + ("..." if len(request.message) > 28 else ""),
-        user_id=user_id
-    )
-    
-    # Fetch recent history for memory context (last 16 messages = 8 conversational turns)
+    session_id = request.session_id
+    if session_id:
+        existing_sess = db.get_session(session_id)
+        if existing_sess and existing_sess.get("user_id") and existing_sess.get("user_id") != user_id:
+            session_id = db.create_session(
+                title=request.message[:28] + ("..." if len(request.message) > 28 else ""),
+                user_id=user_id
+            )
+    else:
+        session_id = db.create_session(
+            title=request.message[:28] + ("..." if len(request.message) > 28 else ""),
+            user_id=user_id
+        )
+
+    # Fetch recent history for memory context (strictly isolated to owning session/user)
     history = db.get_session_messages(session_id, limit=16)
-    
+
     # Save user message to database
     db.add_message(session_id, "user", request.message, user_id=user_id)
 
@@ -440,6 +442,244 @@ def chat(request: ChatRequest, req: Request):
             sources=[]
         )
 
+    # 1. Automatic Web Intelligence & URL/YouTube/Reddit/Research Routing (Phase 2.9.2)
+    routing_decision = classify_web_intent(clean_msg, history=history)
+    if routing_decision.needs_live_web:
+        if routing_decision.route == "youtube_read":
+            if progress_cb:
+                progress_cb({"type": "progress", "stage": "reading", "label": "Reading YouTube captions", "detail": routing_decision.target_url or ""})
+            yt_res = youtube_reader.read_video(routing_decision.target_url or "")
+            if progress_cb:
+                progress_cb({"type": "progress", "stage": "synthesizing", "label": "Preparing the answer", "detail": yt_res.title or "YouTube transcript"})
+            reply = answer_from_youtube_result(yt_res, question=routing_decision.question)
+            ok_sources = [yt_res.canonical_url] if yt_res.is_accessible else []
+            cards = [{
+                "index": 1,
+                "title": yt_res.title or routing_decision.target_url,
+                "url": yt_res.canonical_url or routing_decision.target_url,
+                "domain": "www.youtube.com",
+                "publisher": yt_res.channel or "YouTube",
+                "source_type": "youtube_video",
+                "provider": "youtube_reader",
+                "publication_date": None,
+                "accessed_at_utc": yt_res.accessed_at_utc,
+                "read_depth": "transcript_only" if yt_res.is_accessible else "snippet_only",
+                "full_article_read": yt_res.is_accessible,
+                "excerpt": yt_res.transcript_text[:240],
+                "warnings": yt_res.warnings,
+            }] if yt_res.is_accessible else []
+            db.add_message(session_id, "assistant", reply, meta={
+                "feature": "web_retrieval",
+                "source_type": "youtube_video",
+                "source_url": yt_res.canonical_url or routing_decision.target_url,
+                "retrieval_status": yt_res.status,
+            })
+            return ChatResponse(
+                reply=reply,
+                model_name="Moon Web — YouTube Transcript Reader (Untrusted Evidence)",
+                prompt_length=len(clean_msg),
+                tokens_generated=0,
+                device="Local SSRF-Safe HTTP Client",
+                session_id=session_id,
+                engine_type="web_retrieval",
+                model_id="moon-web",
+                model_status="READY",
+                is_neural_generation=False,
+                is_deterministic_utility=False,
+                is_web_retrieval=True,
+                checkpoint_verified=False,
+                provenance_status=f"WEB_RETRIEVAL_{yt_res.status}",
+                sources=ok_sources,
+                research_sources=cards,
+                research_meta={"route": "youtube_read", "mode": "youtube", "visual_frames_watched": False},
+            )
+
+        if routing_decision.route == "reddit_read":
+            if progress_cb:
+                progress_cb({"type": "progress", "stage": "reading", "label": "Reading public Reddit thread", "detail": routing_decision.target_url or ""})
+            rd_res = reddit_reader.read_url(routing_decision.target_url or "")
+            if progress_cb:
+                progress_cb({"type": "progress", "stage": "synthesizing", "label": "Preparing the answer", "detail": rd_res.title or "Reddit discussion"})
+            reply = answer_from_reddit_result(rd_res, question=routing_decision.question)
+            ok_sources = [rd_res.canonical_url] if rd_res.is_accessible else []
+            cards = [{
+                "index": 1,
+                "title": rd_res.title or routing_decision.target_url,
+                "url": rd_res.canonical_url or routing_decision.target_url,
+                "domain": "www.reddit.com",
+                "publisher": f"Reddit (r/{rd_res.subreddit or 'community'})",
+                "source_type": "community_discussion",
+                "provider": "reddit_json_reader",
+                "publication_date": rd_res.created_utc,
+                "accessed_at_utc": rd_res.accessed_at_utc,
+                "read_depth": "community_discussion" if rd_res.is_accessible else "snippet_only",
+                "full_article_read": rd_res.is_accessible,
+                "excerpt": rd_res.selftext[:240],
+                "warnings": rd_res.warnings,
+            }] if rd_res.is_accessible else []
+            db.add_message(session_id, "assistant", reply, meta={
+                "feature": "web_retrieval",
+                "source_type": "reddit_thread",
+                "source_url": rd_res.canonical_url or routing_decision.target_url,
+                "retrieval_status": rd_res.status,
+            })
+            return ChatResponse(
+                reply=reply,
+                model_name="Moon Web — Reddit Community Reader (Unverified Opinions)",
+                prompt_length=len(clean_msg),
+                tokens_generated=0,
+                device="Local SSRF-Safe HTTP Client",
+                session_id=session_id,
+                engine_type="web_retrieval",
+                model_id="moon-web",
+                model_status="READY",
+                is_neural_generation=False,
+                is_deterministic_utility=False,
+                is_web_retrieval=True,
+                checkpoint_verified=False,
+                provenance_status=f"WEB_RETRIEVAL_{rd_res.status}",
+                sources=ok_sources,
+                research_sources=cards,
+                research_meta={"route": "reddit_read", "mode": "reddit"},
+            )
+
+        if routing_decision.route == "url_read":
+            if progress_cb:
+                progress_cb({"type": "progress", "stage": "reading", "label": "Reading public webpage", "detail": routing_decision.target_url or ""})
+            page_res = web_page_reader.read_url(routing_decision.target_url or "")
+            if progress_cb:
+                progress_cb({"type": "progress", "stage": "synthesizing", "label": "Preparing the answer", "detail": page_res.title or page_res.domain})
+            reply = answer_from_web_result(page_res, question=routing_decision.question)
+            ok_sources = [page_res.final_url] if page_res.is_accessible else []
+            cards = [{
+                "index": 1,
+                "title": page_res.title or page_res.final_url,
+                "url": page_res.final_url or routing_decision.target_url,
+                "domain": page_res.domain,
+                "publisher": page_res.site_name or page_res.domain,
+                "source_type": page_res.source_type,
+                "provider": "web_page_reader",
+                "publication_date": page_res.publication_date,
+                "accessed_at_utc": page_res.accessed_at_utc,
+                "read_depth": "full_article" if page_res.is_accessible else "snippet_only",
+                "full_article_read": page_res.is_accessible,
+                "excerpt": page_res.excerpt,
+                "warnings": page_res.warnings,
+            }] if page_res.is_accessible else []
+            db.add_message(session_id, "assistant", reply, meta={
+                "feature": "web_retrieval",
+                "source_type": page_res.source_type,
+                "source_url": page_res.final_url or routing_decision.target_url,
+                "retrieval_status": page_res.status,
+            })
+            return ChatResponse(
+                reply=reply,
+                model_name="Moon Web — URL Content Reader (Untrusted Evidence)",
+                prompt_length=len(clean_msg),
+                tokens_generated=0,
+                device="Local SSRF-Safe HTTP Client",
+                session_id=session_id,
+                engine_type="web_retrieval",
+                model_id="moon-web",
+                model_status="READY",
+                is_neural_generation=False,
+                is_deterministic_utility=False,
+                is_web_retrieval=True,
+                checkpoint_verified=False,
+                provenance_status=f"WEB_RETRIEVAL_{page_res.status}",
+                sources=ok_sources,
+                research_sources=cards,
+                research_meta={"route": "url_read", "mode": "url"},
+            )
+
+        if routing_decision.route == "web_followup":
+            prior_research = _find_session_research_context(history)
+            if prior_research:
+                report = multi_researcher.answer_followup(
+                    clean_msg,
+                    prior_research,
+                    on_progress=progress_cb,
+                )
+                ok_sources = report.verified_urls() if report.status == "OK" else []
+                # Preserve the broader session context alongside updated source reads
+                merged_ctx = dict(prior_research)
+                db.add_message(session_id, "assistant", report.reply_markdown, meta={
+                    "feature": "web_research",
+                    "retrieval_status": report.status,
+                    "research_context": merged_ctx,
+                })
+                return ChatResponse(
+                    reply=report.reply_markdown,
+                    model_name="Moon Web Research — Grounded Follow-up",
+                    prompt_length=len(clean_msg),
+                    tokens_generated=0,
+                    device="Local SSRF-Safe Research Engine",
+                    session_id=session_id,
+                    engine_type="web_retrieval",
+                    model_id="moon-web",
+                    model_status="READY",
+                    is_neural_generation=False,
+                    is_deterministic_utility=False,
+                    is_web_retrieval=True,
+                    checkpoint_verified=False,
+                    provenance_status=f"WEB_RESEARCH_{report.status}",
+                    sources=ok_sources,
+                    research_sources=[s.to_card_dict() for s in report.sources],
+                    research_meta={
+                        "route": "web_followup",
+                        "mode": report.mode,
+                        "providers_used": report.providers_used,
+                        "full_web_search_configured": report.full_web_search_configured,
+                        "agreements": report.agreements,
+                        "conflicts": report.conflicts,
+                        "limitations": report.limitations,
+                        "duration_ms": report.duration_ms,
+                    },
+                )
+
+        # Automatic Web Search & Multi-Source Research ("web_search" / "web_research")
+        report = multi_researcher.research(
+            clean_msg,
+            routing_decision,
+            on_progress=progress_cb,
+            cancel_check=cancel_check,
+        )
+        ok_sources = report.verified_urls() if report.status == "OK" else []
+        db.add_message(session_id, "assistant", report.reply_markdown, meta={
+            "feature": "web_research",
+            "retrieval_status": report.status,
+            "research_context": report.to_session_context(),
+        })
+        return ChatResponse(
+            reply=report.reply_markdown,
+            model_name="Moon Web Research — Grounded Multi-Source Retrieval",
+            prompt_length=len(clean_msg),
+            tokens_generated=0,
+            device="Local SSRF-Safe Research Engine",
+            session_id=session_id,
+            engine_type="web_retrieval",
+            model_id="moon-web",
+            model_status="READY",
+            is_neural_generation=False,
+            is_deterministic_utility=False,
+            is_web_retrieval=True,
+            checkpoint_verified=False,
+            provenance_status=f"WEB_RESEARCH_{report.status}",
+            sources=ok_sources,
+            research_sources=[s.to_card_dict() for s in report.sources],
+            research_meta={
+                "route": routing_decision.route,
+                "mode": report.mode,
+                "providers_used": report.providers_used,
+                "queries_run": report.queries_run,
+                "full_web_search_configured": report.full_web_search_configured,
+                "agreements": report.agreements,
+                "conflicts": report.conflicts,
+                "limitations": report.limitations,
+                "duration_ms": report.duration_ms,
+            },
+        )
+
     # Backend Autonomous Multi-Modal Tool Routing
     # 1. Image intent check (e.g. "show india map image", "generate image of ...")
     img_m1 = re.search(r'^(?:please\s+)?(?:show|generate|create|draw|make|render|display|give me)(?:\s+me)?\s+(?:an?\s+)?(?:image|picture|photo|artwork|drawing|painting|render|map|visual)\s+(?:of\s+)?(.+)', clean_msg, re.I)
@@ -505,65 +745,7 @@ def chat(request: ChatRequest, req: Request):
             sources=[]
         )
 
-    # 2.5 Moon Web Intelligence Vertical Slice (Phase 2.9.1: Public URL & YouTube Reader)
-    web_intent = _extract_web_or_youtube_intent(clean_msg, history)
-    if web_intent is not None:
-        target_url = web_intent["url"]
-        web_question = web_intent.get("question")
-        if web_intent["is_youtube"]:
-            yt_res = youtube_reader.read_video(target_url)
-            reply = answer_from_youtube_result(yt_res, question=web_question)
-            ok_sources = [yt_res.canonical_url] if yt_res.is_accessible else []
-            db.add_message(session_id, "assistant", reply, meta={
-                "feature": "web_retrieval",
-                "source_type": "youtube_video",
-                "source_url": yt_res.canonical_url or target_url,
-                "retrieval_status": yt_res.status,
-            })
-            return ChatResponse(
-                reply=reply,
-                model_name="Moon Web — YouTube Transcript Reader (Untrusted Evidence)",
-                prompt_length=len(clean_msg),
-                tokens_generated=0,
-                device="Local SSRF-Safe HTTP Client",
-                session_id=session_id,
-                engine_type="web_retrieval",
-                model_id="moon-web",
-                model_status="READY",
-                is_neural_generation=False,
-                is_deterministic_utility=False,
-                is_web_retrieval=True,
-                checkpoint_verified=False,
-                provenance_status=f"WEB_RETRIEVAL_{yt_res.status}",
-                sources=ok_sources,
-            )
-        else:
-            page_res = web_page_reader.read_url(target_url)
-            reply = answer_from_web_result(page_res, question=web_question)
-            ok_sources = [page_res.final_url] if page_res.is_accessible else []
-            db.add_message(session_id, "assistant", reply, meta={
-                "feature": "web_retrieval",
-                "source_type": page_res.source_type,
-                "source_url": page_res.final_url or target_url,
-                "retrieval_status": page_res.status,
-            })
-            return ChatResponse(
-                reply=reply,
-                model_name="Moon Web — URL Content Reader (Untrusted Evidence)",
-                prompt_length=len(clean_msg),
-                tokens_generated=0,
-                device="Local SSRF-Safe HTTP Client",
-                session_id=session_id,
-                engine_type="web_retrieval",
-                model_id="moon-web",
-                model_status="READY",
-                is_neural_generation=False,
-                is_deterministic_utility=False,
-                is_web_retrieval=True,
-                checkpoint_verified=False,
-                provenance_status=f"WEB_RETRIEVAL_{page_res.status}",
-                sources=ok_sources,
-            )
+    # (Legacy Step 2.5 superseded above by automatic Phase 2.9.2 Web Intent Router)
 
     # 3. Snake Game Intent & Multi-Turn Continuation Check
     hist_text = " ".join([m.get("content", "").lower() for m in history[-8:]])
@@ -921,6 +1103,83 @@ def chat(request: ChatRequest, req: Request):
             detail=f"Inference failed: {str(e)}"
         )
 
+
+@app.post("/api/chat", response_model=ChatResponse)
+def chat(request: ChatRequest, req: Request):
+    """Unified Moon Chat endpoint supporting local sovereign tools and automatic web search."""
+    return _execute_chat_turn(request, req)
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(request: ChatRequest, req: Request):
+    """
+    POST-based SSE endpoint streaming genuine backend progress events
+    (`understanding`, `searching`, `reading`, `comparing`, `synthesizing`, `result`)
+    with client-disconnect cancellation support.
+    """
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    cancel_event = threading.Event()
+    sentinel = object()
+
+    def _emit(evt: Dict[str, Any]) -> None:
+        if not cancel_event.is_set():
+            loop.call_soon_threadsafe(queue.put_nowait, ("progress", evt))
+
+    def _worker() -> None:
+        try:
+            chat_resp = _execute_chat_turn(
+                request,
+                req,
+                progress_cb=_emit,
+                cancel_check=cancel_event.is_set,
+            )
+            loop.call_soon_threadsafe(
+                queue.put_nowait,
+                ("result", {"type": "result", "data": chat_resp.model_dump()}),
+            )
+        except HTTPException as exc:
+            loop.call_soon_threadsafe(
+                queue.put_nowait,
+                ("error", {"type": "error", "status_code": exc.status_code, "detail": exc.detail}),
+            )
+        except Exception as exc:
+            loop.call_soon_threadsafe(
+                queue.put_nowait,
+                ("error", {"type": "error", "status_code": 500, "detail": str(exc)}),
+            )
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, (sentinel, None))
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    async def _event_stream():
+        try:
+            while True:
+                if await req.is_disconnected():
+                    cancel_event.set()
+                    break
+                try:
+                    ev_type, payload = await asyncio.wait_for(queue.get(), timeout=0.4)
+                except asyncio.TimeoutError:
+                    continue
+                if ev_type is sentinel:
+                    break
+                yield f"event: {ev_type}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                if ev_type in ("result", "error"):
+                    break
+        finally:
+            cancel_event.set()
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
 @app.get("/api/sessions")
 def list_sessions(user_id: Optional[str] = None, req: Request = None):
     """Returns stored chat sessions for the active user."""
@@ -1203,6 +1462,70 @@ def read_youtube_endpoint(request: YouTubeReadRequest):
         error_message=res.error_message,
         metadata=res.metadata,
     )
+
+
+@app.get("/api/web/providers")
+def get_web_providers_endpoint():
+    """Returns non-secret configuration status for backend web search & public feed providers."""
+    return multi_researcher.search_engine.get_provider_status()
+
+
+@app.post("/api/web/search")
+def search_web_endpoint(request: WebSearchRequest):
+    """Executes non-generative web search across configured providers without fabricating missing results."""
+    res = multi_researcher.search_engine.search(
+        request.query,
+        max_results=request.max_results,
+        freshness=request.freshness,
+        region_hint=request.region_hint,
+        mode=request.mode,
+    )
+    return {
+        "query": res.query,
+        "status": res.status,
+        "full_web_search_configured": res.full_web_search_configured,
+        "used_curated_scope_only": res.used_curated_scope_only,
+        "providers_used": res.providers_used,
+        "provider_errors": res.provider_errors,
+        "warnings": res.warnings,
+        "results": [r.to_dict() for r in res.results],
+    }
+
+
+@app.post("/api/web/read-reddit", response_model=RedditReadResponse)
+def read_reddit_endpoint(request: RedditReadRequest):
+    """Reads public Reddit JSON threads cleanly, labeling discussions as unverified community opinions."""
+    res = reddit_reader.read_url(request.url)
+    answer = answer_from_reddit_result(res, question=request.question)
+    return RedditReadResponse(
+        source_url=res.source_url,
+        canonical_url=res.canonical_url,
+        subreddit=res.subreddit,
+        title=res.title,
+        op_author=res.op_author,
+        score=res.score,
+        selftext=res.selftext,
+        comments=[
+            {
+                "author": c.author,
+                "score": c.score,
+                "body": c.body,
+                "created_utc": c.created_utc,
+                "source_type": c.source_type,
+            }
+            for c in res.comments
+        ],
+        created_utc=res.created_utc,
+        summary_or_answer=answer,
+        retrieval_status=res.status,
+        retrieval_method=res.retrieval_method,
+        accessed_at_utc=res.accessed_at_utc,
+        source_label="community_discussion",
+        warnings=res.warnings,
+        injection_warnings=res.injection_warnings,
+        error_message=res.error_message,
+    )
+
 
 # Mount React dist and static files
 react_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))

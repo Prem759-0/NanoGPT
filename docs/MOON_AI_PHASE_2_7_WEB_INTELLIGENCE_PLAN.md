@@ -140,28 +140,41 @@ Every retrieved snippet is packaged with structured citation metadata:
 
 ## 3. Subsystem Architecture & Implementation Status
 
-### Implemented as of Phase 2.9.1 (`core/tools/web/`)
+### Implemented as of Phase 2.9.2 (`core/tools/web/`)
 ```
 core/tools/web/
-├── __init__.py              # Public URL/YouTube/SSRF/PromptGuard exports
-├── ssrf_guard.py            # Phase 2.7: Strict IP validation, DNS pinning, CIDR blacklist
-├── client.py                # Phase 2.7 + 2.9.1: Hardened HTTP GET & InnerTube JSON POST client (2MB cap)
-├── prompt_guard.py          # Phase 2.9.1: Indirect prompt injection isolator & <untrusted_external_content> wrapper
-├── extractor.py             # Phase 2.9.1: Pure-Python readable HTML/text/JSON/XML/basic-PDF WebPageReader
-├── youtube.py               # Phase 2.9.1: SSRF-safe YouTube metadata + manual/ASR TimedText XML reader
-└── grounded_answer.py       # Phase 2.9.1: Model-independent citation-grounded summarizer / QA
+├── __init__.py                  # Public automatic search, research, URL, YouTube, Reddit & SSRF exports
+├── ssrf_guard.py                # Phase 2.7: Strict IP validation, DNS pinning, CIDR blacklist
+├── client.py                    # Phase 2.7 + 2.9.1: Hardened HTTP GET & JSON POST client (2MB cap)
+├── prompt_guard.py              # Phase 2.9.1: Indirect prompt injection isolator & <untrusted_external_content> wrapper
+├── extractor.py                 # Phase 2.9.1: Pure-Python readable HTML/text/JSON/XML/basic-PDF WebPageReader
+├── youtube.py                   # Phase 2.9.1: SSRF-safe YouTube metadata + manual/ASR TimedText XML reader
+├── grounded_answer.py           # Phase 2.9.1: Model-independent citation-grounded summarizer / QA
+├── intent.py                    # Phase 2.9.2: Automatic web-intent & session follow-up classifier
+├── source_registry.py           # Phase 2.9.2: Publisher classification & primary-source authority taxonomy
+├── ranking.py                   # Phase 2.9.2: URL canonicalization, date validation, deduplication & diverse ranking
+├── query_planner.py             # Phase 2.9.2: Deterministic multi-query & entity comparison planner
+├── reddit.py                    # Phase 2.9.2: SSRF-safe Reddit public JSON parser tagged as community_discussion
+├── search_providers/            # Phase 2.9.2: Provider-independent search adapters
+│   ├── base.py                  # SearchProvider ABC & SearchResult schema
+│   ├── brave.py                 # Official Brave Search API (BRAVE_SEARCH_API_KEY env-only)
+│   ├── searxng.py               # Self-hosted SearXNG JSON API (SEARXNG_URL env-only)
+│   └── public_feeds.py          # Zero-key official RSS (The Hindu, Indian Express, LiveMint, BBC, NPR, TechCrunch) & npm/PyPI/GitHub/arXiv/Wikimedia APIs
+├── search.py                    # Phase 2.9.2: Unified search coordinator with failover & honest unconfigured reporting
+└── research.py                  # Phase 2.9.2: MultiSourceResearcher, cross-source comparison, SSE progress & follow-ups
 ```
 
-### Not Yet Implemented (Deferred Future Milestones)
-* `search.py` (privacy-centric web search query engine / result discovery)
-* `reddit.py` (Reddit JSON discussion parser)
-* `tool.py` / multi-source agentic research orchestrator triggered automatically by trained Moon weights
+### Status Breakdown (Honest Provenance)
+* **Implemented & Unit-Tested:** Automatic routing, Brave Search & SearXNG provider adapters, curated public RSS & official registry discovery, ranking/deduplication, Reddit `.json` parser, MultiSourceResearcher, POST-SSE `/api/chat/stream`, user+session isolated follow-ups, unified React UI.
+* **Live-Provider Verified (Zero-Key):** Official India/World/Tech RSS feeds + article extraction, HN Algolia, npm (`react`), PyPI (`fastapi`), GitHub Releases Atom, arXiv, Wikimedia Action API, and YouTube TimedText captions.
+* **Not Configured by Default:** `BRAVE_SEARCH_API_KEY` and `SEARXNG_URL` are read strictly from backend env vars and remain unset unless explicitly provided by the operator. Open-web queries outside curated public feeds/registries fail closed with `SEARCH_PROVIDER_NOT_CONFIGURED`.
+* **Not Implemented Yet:** Trained sovereign neural model reasoning over search evidence (`AUTHORIZED_BY_PREM = False` / `MODEL_NOT_READY`) and deeper Phase 2.9.3+ multi-hop research workflows.
 
 ### Known Provider & Technical Limitations
-* **No JavaScript Execution:** Client-rendered SPAs with empty initial HTML return `EXTRACTION_EMPTY` honestly.
-* **Access Controls Respected:** Login gates, paywalls, CAPTCHAs, and private/age-gated YouTube videos fail closed (`PAYWALL_OR_GATED` / `LOGIN_REQUIRED`).
-* **YouTube Scope:** Transcript/caption reading only (via public watch metadata & TimedText captions); video frames are not analyzed visually, and captionless/rate-limited videos return `TRANSCRIPT_UNAVAILABLE` rather than guessing.
-* **PDF Limitation:** Literal-text extraction works only on uncompressed literal PDF text streams without external PDF binary dependencies.
+* **No JavaScript Execution:** Client-rendered SPAs with empty initial HTML return `EXTRACTION_EMPTY` (or `snippet_only` when discovered via RSS/search).
+* **Access Controls Respected:** Login gates, paywalls, CAPTCHAs, HTTP 403 endpoints (including unauthenticated `reddit.com/*.json` when restricted), and private/age-gated YouTube videos fail closed cleanly.
+* **YouTube Scope:** Transcript/caption reading only (`visual_frames_watched = False`).
+* **Deterministic Synthesis Only:** Cross-source comparison and summaries are evidence-grounded deterministic heuristics — not generative LLM intelligence.
 
 ---
 

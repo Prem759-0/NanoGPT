@@ -84,6 +84,14 @@ class ChatResponse(BaseModel):
         default_factory=list,
         description="List of verified URL or document citation references (never fabricated)"
     )
+    research_sources: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Rich structured citation metadata cards (title, domain, publication_date, read_depth, url)"
+    )
+    research_meta: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Structured research telemetry (route, mode, providers_used, limitations, full_web_search_configured)"
+    )
 
 class SessionItem(BaseModel):
     id: str
@@ -350,3 +358,36 @@ class YouTubeReadResponse(BaseModel):
     injection_warnings: List[str] = Field(default_factory=list)
     error_message: Optional[str] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RedditReadRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048, description="Public Reddit post or subreddit URL")
+    question: Optional[str] = Field(default=None, max_length=2000)
+
+
+class RedditReadResponse(BaseModel):
+    source_url: str
+    canonical_url: str
+    subreddit: Optional[str] = None
+    title: str = ""
+    op_author: Optional[str] = None
+    score: Optional[int] = None
+    selftext: str = ""
+    comments: List[Dict[str, Any]] = Field(default_factory=list)
+    created_utc: Optional[str] = None
+    summary_or_answer: str = ""
+    retrieval_status: str
+    retrieval_method: str
+    accessed_at_utc: str = ""
+    source_label: str = "community_discussion"
+    warnings: List[str] = Field(default_factory=list)
+    injection_warnings: List[str] = Field(default_factory=list)
+    error_message: Optional[str] = None
+
+
+class WebSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=400)
+    max_results: int = Field(default=8, ge=1, le=15)
+    freshness: Optional[str] = Field(default=None, description="'day' | 'week' | 'month' | 'year' | None")
+    region_hint: Optional[str] = Field(default=None, max_length=8)
+    mode: str = Field(default="general_search")

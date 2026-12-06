@@ -46,7 +46,18 @@ import {
   BarChart3,
   AlertTriangle,
   Globe,
-  Link2
+  Link2,
+  Newspaper,
+  BookOpen,
+  Compass,
+  GitCompare,
+  MessageSquare,
+  CheckCircle2,
+  AlertCircle,
+  RotateCcw,
+  XCircle,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import './App.css';
 
@@ -122,24 +133,14 @@ const apiFetch = (path, options = {}) => {
 const DEFAULT_MODELS = [
   {
     id: 'moon-chat-pilot-v0',
-    name: '🌙 Moon Chat — MODEL_NOT_READY',
+    name: '🌙 Moon Chat — Automatic Research Tools (MODEL_NOT_READY)',
     type: 'sovereign_scratch',
-    description: 'Moon Chat 25.7M sovereign transformer (Gaussian random scratch, block_size=512, vocab=512). Status: MODEL_NOT_READY / DATASET_NOT_READY pending genuine corpus & authorized T4 training.',
+    description: 'Moon Chat 25.7M sovereign transformer (Gaussian random scratch; weights MODEL_NOT_READY pending authorized training). Connected to automatic SSRF-safe web search, multi-source research, URL/YouTube/Reddit tools, and deterministic utilities.',
     active: true,
     parameters: '25.70M',
     available: false,
     dataset_status: 'DATASET_NOT_READY',
     status: 'MODEL_NOT_READY'
-  },
-  {
-    id: 'moon-web',
-    name: '🌐 Moon Web — Retrieval Available',
-    type: 'web_retrieval',
-    description: 'Autonomous web research, source extraction, and document analysis with citations.',
-    active: false,
-    parameters: 'Retrieval Engine',
-    available: true,
-    status: 'READY'
   },
   {
     id: 'utility-deterministic',
@@ -301,6 +302,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
   const [ytLoading, setYtLoading] = useState(false);
   const [ytResult, setYtResult] = useState(null);
   const [ytError, setYtError] = useState(null);
+  const [researchProgress, setResearchProgress] = useState(null);
+  const [webProvidersStatus, setWebProvidersStatus] = useState(null);
+  const [expandedSourcesMsg, setExpandedSourcesMsg] = useState({});
+  const abortControllerRef = useRef(null);
 
   // Auto-check 24/7 Cloud Engine status on load & periodic ping
   const checkGpuHealth = async (targetUrl = null) => {
@@ -420,12 +425,28 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     scrollToBottom();
   }, [messages, isGenerating]);
 
-  // Initial fetch: models, health, sessions, and live dataset progress
+  // Initial fetch: models, health, sessions, dataset progress, and web search provider status
+  const fetchWebProviders = async () => {
+    try {
+      const res = await apiFetch('/api/web/providers');
+      if (res.ok) {
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          setWebProvidersStatus(data);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch web provider status:', e);
+    }
+  };
+
   useEffect(() => {
     fetchModels();
     fetchModelInfo();
     fetchSessions();
     fetchDatasetProgress();
+    fetchWebProviders();
   }, [activeUserId]);
 
   // Load session messages when active session changes
@@ -966,6 +987,67 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     setShowWebModal(false);
   };
 
+  const applyStreamProgressEvent = (evt) => {
+    if (!evt || evt.type !== 'progress') return;
+    setResearchProgress(prev => {
+      const prevSteps = prev?.steps ? [...prev.steps] : [];
+      const markDone = prevSteps.map(s => (s.status === 'active' && s.stage !== evt.stage ? { ...s, status: 'done' } : s));
+      const existingIdx = markDone.findIndex(s => s.stage === evt.stage);
+      const nextStep = {
+        stage: evt.stage,
+        label: evt.label || evt.stage,
+        detail: evt.detail || '',
+        status: 'active',
+        urls_read: evt.urls_read,
+        urls_total: evt.urls_total
+      };
+      if (existingIdx >= 0) {
+        markDone[existingIdx] = nextStep;
+      } else {
+        markDone.push(nextStep);
+      }
+      return { active: true, currentStage: evt.stage, steps: markDone };
+    });
+  };
+
+  const handleCancelGeneration = () => {
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch {}
+    }
+  };
+
+  const handleRetryMessage = (assistantIndex) => {
+    if (isGenerating) return;
+    for (let idx = assistantIndex - 1; idx >= 0; idx--) {
+      if (messages[idx]?.role === 'user' && messages[idx]?.content) {
+        handleSubmit(null, messages[idx].content);
+        return;
+      }
+    }
+  };
+
+  const renderSourceTypeIcon = (sourceType) => {
+    switch (sourceType) {
+      case 'indian_news':
+      case 'major_news_wire':
+        return <Newspaper size={13} color="#38bdf8" />;
+      case 'official_docs':
+      case 'tech_registry':
+      case 'academic':
+        return <BookOpen size={13} color="#34d399" />;
+      case 'youtube_video':
+        return <Video size={13} color="#f87171" />;
+      case 'community_discussion':
+        return <MessageSquare size={13} color="#fbbf24" />;
+      case 'pdf_document':
+        return <FileText size={13} color="#a78bfa" />;
+      default:
+        return <Globe size={13} color="#7dd3fc" />;
+    }
+  };
+
   // Send Prompt to AI (supports direct call or form submission)
   const handleSubmit = async (e, directPrompt = null) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -983,6 +1065,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     setInputPrompt('');
     setIsGenerating(true);
     setGenerationSeconds(0);
+    setResearchProgress(null);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     // Ensure we have a valid session ID
     let activeSessionId = currentSessionId;
@@ -1014,12 +1100,15 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     const isCodeQuery = prompt.toLowerCase().includes('game') || prompt.toLowerCase().includes('code') || prompt.toLowerCase().includes('write') || prompt.startsWith('/code');
     const tokenBudget = isCodeQuery ? 400 : 160;
 
-    // Multimodal & Web Retrieval commands bypass direct customGpu URLs and hit Moon Sovereign Core
-    const hasPriorWebUrl = messages.slice(-6).some(m => /https?:\/\/[^\s<>"'`]+/i.test(m.content || ''));
-    const isWebFollowup = hasPriorWebUrl && /\b(?:what|why|how|when|who|where|summarize|explain|quote|timestamp|mention|say|said|article|page|video|transcript|source)\b/i.test(prompt);
-    const isMultimodal = isImageGenerationIntent(prompt) || isVideoGenerationIntent(prompt) || isDocumentIntent(prompt) || isWebOrYoutubeIntent(prompt) || activeModel === 'moon-web' || isWebFollowup;
+    // Multimodal, URL, live-information, & research follow-ups always bypass external GPU overrides
+    const hasPriorWebContext = messages.slice(-8).some(m => (
+      m.meta?.is_web_retrieval || /https?:\/\/[^\s<>"'`]+/i.test(m.content || '')
+    ));
+    const looksLikeLiveWebQuery = /\b(?:today|tonight|yesterday|this\s+week|latest|recent|recently|current|currently|breaking|news|headlines|version|release|compare|research|search|look\s+up|2025|2026)\b/i.test(prompt);
+    const isWebFollowup = hasPriorWebContext && /\b(?:what|why|how|when|who|where|summarize|explain|compare|quote|timestamp|mention|say|said|article|page|video|transcript|source|story|second|first|original|announcement)\b/i.test(prompt);
+    const isMultimodal = isImageGenerationIntent(prompt) || isVideoGenerationIntent(prompt) || isDocumentIntent(prompt) || isWebOrYoutubeIntent(prompt) || looksLikeLiveWebQuery || isWebFollowup;
 
-    // Grok Mode Persona Injection (only for pure text/reasoning queries, never multimodal)
+    // Grok Mode Persona Injection (only for pure text/reasoning queries, never multimodal or research)
     let outgoingMessage = prompt;
     if (!isMultimodal) {
       if (grokMode === 'fun' && !prompt.startsWith('/')) {
@@ -1029,12 +1118,36 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       }
     }
 
+    const applyBackendChatResult = (data, metaObj) => {
+      let text = '';
+      if (data && data.reply) {
+        text = data.reply;
+        if (data.model_name) metaObj.model_name = data.model_name;
+        if (data.provider) metaObj.provider = data.provider;
+        if (data.latency_ms) metaObj.latency_ms = data.latency_ms;
+        if (data.device) metaObj.device = data.device;
+        if (data.tokens_generated !== undefined) metaObj.tokens = data.tokens_generated;
+        if (data.engine_type) metaObj.engine_type = data.engine_type;
+        if (typeof data.is_web_retrieval === 'boolean') metaObj.is_web_retrieval = data.is_web_retrieval;
+        if (data.provenance_status) metaObj.provenance_status = data.provenance_status;
+        if (Array.isArray(data.sources)) metaObj.sources = data.sources;
+        if (Array.isArray(data.research_sources)) metaObj.research_sources = data.research_sources;
+        if (data.research_meta) metaObj.research_meta = data.research_meta;
+        if (data.session_id && data.session_id !== activeSessionId) {
+          activeSessionId = data.session_id;
+          setCurrentSessionId(data.session_id);
+          localStorage.setItem('nanogpt_session_id', data.session_id);
+        }
+      }
+      return text;
+    };
+
     try {
       let replyText = '';
       let meta = {
-        model_name: 'Moon AI Sovereign (Gemini / Unified Vercel Engine)',
+        model_name: 'Moon AI Sovereign Core',
         tokens: 'Variable',
-        device: 'Vercel Serverless'
+        device: 'Local Sovereign Engine'
       };
 
       let success = false;
@@ -1045,7 +1158,8 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
           const docRes = await apiFetch('/api/multimodal/dispatch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: outgoingMessage, user_id: activeUserId })
+            body: JSON.stringify({ prompt: outgoingMessage, user_id: activeUserId }),
+            signal: controller.signal
           });
           if (docRes.ok) {
             const docData = await docRes.json();
@@ -1060,13 +1174,12 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             }
           }
         } catch (docErr) {
-          console.warn('Multimodal document dispatch failed, falling back to sovereign chat:', docErr);
+          if (docErr.name === 'AbortError') throw docErr;
+          console.warn('Multimodal document dispatch failed, falling back to unified chat:', docErr);
         }
       }
 
-
-
-      // 0. Direct Custom Colab GPU Call (Real Neural Network on GPU for text reasoning & coding)
+      // 0. Optional Custom Colab GPU Call (strictly excluded for web/research/multimodal queries)
       const customGpu = (!isMultimodal && (typeof localStorage !== 'undefined' && localStorage.getItem('moon_custom_gpu_url') !== null
         ? localStorage.getItem('moon_custom_gpu_url')
         : DEFAULT_SOVEREIGN_GPU_URL)) || '';
@@ -1080,7 +1193,8 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               'Content-Type': 'application/json',
               'ngrok-skip-browser-warning': 'true'
             },
-            body: JSON.stringify({ message: outgoingMessage })
+            body: JSON.stringify({ message: outgoingMessage }),
+            signal: controller.signal
           });
           if (gpuRes.ok) {
             const gpuData = await gpuRes.json();
@@ -1092,11 +1206,81 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             }
           }
         } catch (gpuErr) {
+          if (gpuErr.name === 'AbortError') throw gpuErr;
           console.warn('Direct Colab GPU call failed, falling back to sovereign engine:', gpuErr);
         }
       }
 
-      // 1. Unified Vercel Serverless Backend (Instant sovereign fallback if GPU offline)
+      // 1. Primary Unified Backend with Real POST-SSE Streaming Progress (/api/chat/stream)
+      if (!success) {
+        try {
+          const streamRes = await apiFetch('/api/chat/stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
+            body: JSON.stringify({
+              message: outgoingMessage,
+              session_id: activeSessionId,
+              user_id: activeUserId,
+              max_new_tokens: tokenBudget,
+              temperature: grokMode === 'fun' ? 0.85 : 0.65
+            }),
+            signal: controller.signal
+          });
+
+          const ct = streamRes.headers.get('content-type') || '';
+          if (streamRes.ok && ct.includes('text/event-stream') && streamRes.body) {
+            const reader = streamRes.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+
+              let sepIdx;
+              while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+                const rawBlock = buffer.slice(0, sepIdx);
+                buffer = buffer.slice(sepIdx + 2);
+                const lines = rawBlock.split('\n');
+                let evtName = 'message';
+                const dataParts = [];
+                for (const ln of lines) {
+                  if (ln.startsWith('event:')) {
+                    evtName = ln.slice(6).trim();
+                  } else if (ln.startsWith('data:')) {
+                    dataParts.push(ln.slice(5).trim());
+                  }
+                }
+                if (dataParts.length > 0) {
+                  try {
+                    const parsedEvt = JSON.parse(dataParts.join('\n'));
+                    if (evtName === 'progress' || parsedEvt.type === 'progress') {
+                      applyStreamProgressEvent(parsedEvt);
+                    } else if (evtName === 'result' || parsedEvt.type === 'result') {
+                      replyText = applyBackendChatResult(parsedEvt.data || parsedEvt, meta);
+                      if (replyText) success = true;
+                    } else if (evtName === 'error' || parsedEvt.type === 'error') {
+                      throw new Error(parsedEvt.detail || 'Stream execution error');
+                    }
+                  } catch (parseErr) {
+                    if (parseErr.message && parseErr.message.includes('Stream execution')) throw parseErr;
+                  }
+                }
+              }
+            }
+          } else if (streamRes.ok && ct.includes('application/json')) {
+            const jsonData = await streamRes.json();
+            replyText = applyBackendChatResult(jsonData, meta);
+            if (replyText) success = true;
+          }
+        } catch (streamErr) {
+          if (streamErr.name === 'AbortError') throw streamErr;
+          console.warn('SSE stream failed, falling back to /api/chat:', streamErr);
+        }
+      }
+
+      // 1b. Non-streaming /api/chat fallback on same origin
       if (!success) {
         try {
           const res = await apiFetch('/api/chat', {
@@ -1104,44 +1288,29 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
             body: JSON.stringify({
               message: outgoingMessage,
-              messages: messages.slice(-8).map(m => ({ role: m.role, content: m.text || m.content || '' })),
               session_id: activeSessionId,
               user_id: activeUserId,
               max_new_tokens: tokenBudget,
               temperature: grokMode === 'fun' ? 0.85 : 0.65
-            })
+            }),
+            signal: controller.signal
           });
 
-        if (res.ok) {
-          const ct = res.headers.get('content-type') || '';
-          if (ct.includes('application/json')) {
-            const data = await res.json();
-            if (data.reply) {
-              replyText = data.reply;
-              if (data.model_name) meta.model_name = data.model_name;
-              if (data.provider) meta.provider = data.provider;
-              if (data.latency_ms) meta.latency_ms = data.latency_ms;
-              if (data.device) meta.device = data.device;
-              if (data.tokens_generated) meta.tokens = data.tokens_generated;
-              if (data.engine_type) meta.engine_type = data.engine_type;
-              if (typeof data.is_web_retrieval === 'boolean') meta.is_web_retrieval = data.is_web_retrieval;
-              if (data.provenance_status) meta.provenance_status = data.provenance_status;
-              if (Array.isArray(data.sources)) meta.sources = data.sources;
-              if (data.session_id && data.session_id !== activeSessionId) {
-                activeSessionId = data.session_id;
-                setCurrentSessionId(data.session_id);
-                localStorage.setItem('nanogpt_session_id', data.session_id);
-              }
-              success = true;
+          if (res.ok) {
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+              const data = await res.json();
+              replyText = applyBackendChatResult(data, meta);
+              if (replyText) success = true;
             }
           }
+        } catch (vercelErr) {
+          if (vercelErr.name === 'AbortError') throw vercelErr;
+          console.warn('API /api/chat attempt failed, trying fallback engines:', vercelErr);
         }
-      } catch (vercelErr) {
-        console.warn('Vercel API attempt failed, trying fallback engines:', vercelErr);
       }
-    }
 
-      // 2. Fallback to ZeroGPU Hugging Face Space if Vercel serverless wasn't reachable
+      // 2. Fallback to ZeroGPU Hugging Face Space or local port 8000
       if (!success) {
         try {
           replyText = await callGradioChatFn(outgoingMessage);
@@ -1149,8 +1318,8 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
           meta.device = 'Cloud NVIDIA GPU';
           success = true;
         } catch (gradioErr) {
+          if (gradioErr.name === 'AbortError') throw gradioErr;
           console.warn('Direct Gradio call failed, trying local port 8000:', gradioErr);
-          // 3. Fallback to local development server (port 8000)
           const localRes = await fetch('http://localhost:8000/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
@@ -1160,19 +1329,15 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               user_id: activeUserId,
               max_new_tokens: tokenBudget,
               temperature: grokMode === 'fun' ? 0.85 : 0.65
-            })
+            }),
+            signal: controller.signal
           });
 
           if (!localRes.ok) {
             throw new Error(`Inference returned status ${localRes.status}`);
           }
           const localData = await localRes.json();
-          replyText = localData.reply;
-          if (localData.model_name) meta.model_name = localData.model_name;
-          if (localData.engine_type) meta.engine_type = localData.engine_type;
-          if (typeof localData.is_web_retrieval === 'boolean') meta.is_web_retrieval = localData.is_web_retrieval;
-          if (localData.provenance_status) meta.provenance_status = localData.provenance_status;
-          if (Array.isArray(localData.sources)) meta.sources = localData.sources;
+          replyText = applyBackendChatResult(localData, meta);
           success = true;
         }
       }
@@ -1188,21 +1353,34 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       setMessages(finalMessages);
       try { localStorage.setItem(`moon_msgs_${activeSessionId}`, JSON.stringify(finalMessages)); } catch (e) {}
 
-      // If response includes code or interactive game, auto-open in Grok Canvas drawer
-      checkForArtifacts(replyText);
+      // Auto-open code/HTML artifacts cleanly without overriding multi-source research answers
+      if (!meta.is_web_retrieval) {
+        checkForArtifacts(replyText);
+      }
 
       if (autoSpeak) {
         speakText(replyText);
       }
     } catch (err) {
-      console.error('Generation error:', err);
-      const errMsg = {
-        role: 'assistant',
-        content: `⚠️ Error during generation: ${err.message}. Please check connection to cloud GPU server.`,
-        timestamp: new Date().toISOString()
-      };
-      setMessages(prev => [...prev, errMsg]);
+      if (err.name === 'AbortError') {
+        const cancelMsg = {
+          role: 'assistant',
+          content: '⏹️ Research / request cancelled by user.',
+          timestamp: new Date().toISOString()
+        };
+        setMessages(prev => [...prev, cancelMsg]);
+      } else {
+        console.error('Generation error:', err);
+        const errMsg = {
+          role: 'assistant',
+          content: `⚠️ Error during generation: ${err.message}. Please check backend connection or retry.`,
+          timestamp: new Date().toISOString()
+        };
+        setMessages(prev => [...prev, errMsg]);
+      }
     } finally {
+      abortControllerRef.current = null;
+      setResearchProgress(null);
       setIsGenerating(false);
     }
   };
@@ -1304,23 +1482,26 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
         // `code`
         tokens.push(<code key={tokKey} className="grok-inline-code">{match[6]}</code>);
       } else if (match[7]) {
-        // [link](url)
+        // [link](url) — strictly sanitized HTTP(S) or local /static/ media links only (prevents javascript: XSS)
         const label = match[8];
-        const href = match[9];
-        const isMedia = /\.(mp4|webm|mov|png|jpg|jpeg|webp|gif)(\?|$)/i.test(href);
+        const rawHref = match[9];
+        const isMedia = /\.(mp4|webm|mov|png|jpg|jpeg|webp|gif)(\?|$)/i.test(rawHref);
+        const safeUrl = safeExternalHref(rawHref) || (typeof rawHref === 'string' && rawHref.startsWith('/static/') ? rawHref : null);
 
-        if (!isMedia) {
+        if (!isMedia && safeUrl) {
           tokens.push(
             <a
               key={tokKey}
-              href={href}
+              href={safeUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="grok-md-link"
             >
               {label}
             </a>
           );
+        } else if (!isMedia) {
+          tokens.push(label);
         }
       } else if (match[10]) {
         // *italic*
@@ -1367,6 +1548,27 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
           const trimmed = line.trim();
           if (!trimmed) {
             return <div key={lIdx} style={{ height: 6 }} />;
+          }
+
+          // Clean Markdown Headings (##, ###, ####)
+          const hMatch = trimmed.match(/^(#{2,4})\s+(.+)$/);
+          if (hMatch) {
+            const level = hMatch[1].length;
+            const cls = level === 2 ? 'moon-md-h2' : (level === 3 ? 'moon-md-h3' : 'moon-md-h4');
+            return (
+              <div key={lIdx} className={cls}>
+                {renderInlineMarkdown(hMatch[2])}
+              </div>
+            );
+          }
+
+          // Blockquotes (> quote)
+          if (trimmed.startsWith('> ')) {
+            return (
+              <div key={lIdx} className="moon-md-quote">
+                {renderInlineMarkdown(trimmed.slice(2))}
+              </div>
+            );
           }
 
           // Bullet items
@@ -1708,7 +1910,8 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             <div>Model: {modelSpecs?.model_name || modelSpecs?.model_type || 'Moon AI Sovereign Core (moon-chat-pilot-v0)'}</div>
             <div>Architecture: Scratch-Init Sovereign Transformer (25.7M)</div>
             <div>Storage: Neon PostgreSQL / SQLite</div>
-            <div>Cost: $0.00 / Zero Third-Party APIs</div>
+            <div>Web Search: {webProvidersStatus ? (webProvidersStatus.full_web_search_configured ? `Open Web (${(webProvidersStatus.configured_open_web_providers || []).join(', ')})` : 'Curated Public Feeds & Registries') : 'Automatic'}</div>
+            <div>Cost: $0.00 / Zero Third-Party Generative APIs</div>
             <button
               type="button"
               className="grok-btn-ghost dataset-sidebar-btn"
@@ -1719,6 +1922,16 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             >
               <Database size={12} />
               <span>Open Dataset Dashboard</span>
+            </button>
+            <button
+              type="button"
+              className="grok-btn-ghost dataset-sidebar-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => setShowWebModal(true)}
+              title="Optional advanced manual URL & YouTube inspector"
+            >
+              <Compass size={12} />
+              <span>Manual Source Inspector</span>
             </button>
           </div>
         </div>
@@ -1741,7 +1954,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             )}
             <div className="grok-model-pill">
               <Sparkles size={14} color="#38bdf8" />
-              <span>{activeModel.includes('pilot') ? '🌙 Moon Chat — Model Not Ready' : activeModel.includes('web') ? '🌐 Moon Web — Retrieval Available' : '⚙️ Utility Engine — Deterministic'}</span>
+              <span>{activeModel.includes('pilot') ? '🌙 Moon Chat — Automatic Research Tools' : '⚙️ Utility Engine — Deterministic'}</span>
             </div>
 
             {/* Grok Fun Mode & Think Mode Toggles */}
@@ -1820,17 +2033,6 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               <span>{gpuStatus.checking ? 'Connecting...' : (customGpuUrl && gpuStatus.online ? `🟢 Custom GPU (${gpuStatus.device})` : '🟢 Moon AI 24/7 Cloud Active')}</span>
             </button>
 
-            {/* Public Web URL & YouTube Transcript Reader Trigger */}
-            <button
-              type="button"
-              className="grok-btn-ghost web-reader-pill"
-              onClick={() => setShowWebModal(true)}
-              title="Read public webpage URLs or YouTube video transcripts safely via Moon Web"
-            >
-              <Globe size={14} />
-              <span>Web & YouTube</span>
-            </button>
-
             {/* Live Read-Only Dataset Progress Trigger */}
             <button
               type="button"
@@ -1879,6 +2081,28 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   <div className="grok-hero-cards">
                     <div
                       className="grok-card"
+                      onClick={() => handleSubmit(null, 'What are the top news stories in India today?')}
+                    >
+                      <div className="grok-card-icon">📰</div>
+                      <div>
+                        <div className="grok-card-title">Live News & Briefings</div>
+                        <div className="grok-card-desc">Ask for top news in India or the world with multi-source citations</div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="grok-card"
+                      onClick={() => handleSubmit(null, 'What is the latest stable React version?')}
+                    >
+                      <div className="grok-card-icon">⚡</div>
+                      <div>
+                        <div className="grok-card-title">Current Docs & Versions</div>
+                        <div className="grok-card-desc">Automatically verify latest software releases and AI developments</div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="grok-card"
                       onClick={() => handleSubmit(null, 'Write a complete, playable Snake Game in a single HTML, CSS, and JS file')}
                     >
                       <div className="grok-card-icon">🎮</div>
@@ -1898,28 +2122,6 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                         <div className="grok-card-desc">Frontier algorithms, system architecture, and debugging</div>
                       </div>
                     </div>
-
-                    <div
-                      className="grok-card"
-                      onClick={() => handleSubmit(null, '/imagine a futuristic cybernetic city at dusk with neon flying speeders, 8k cinematic')}
-                    >
-                      <div className="grok-card-icon">🎨</div>
-                      <div>
-                        <div className="grok-card-title">Generative Art Studio</div>
-                        <div className="grok-card-desc">Synthesize procedural neural artwork and wallpapers</div>
-                      </div>
-                    </div>
-
-                    <div
-                      className="grok-card"
-                      onClick={() => handleSubmit(null, '/video a cinematic drone flight over glowing neon skyscrapers in the rain')}
-                    >
-                      <div className="grok-card-icon">🎬</div>
-                      <div>
-                        <div className="grok-card-title">Video Motion Studio</div>
-                        <div className="grok-card-desc">Synthesize dynamic MP4 spatio-temporal video clips</div>
-                      </div>
-                    </div>
                   </div>
                 </div>
               ) : (
@@ -1933,33 +2135,134 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                       {renderMessageContent(msg.content, i)}
 
                       {msg.role === 'assistant' && msg.meta?.is_web_retrieval && (
-                        <div className="moon-web-citation-bar">
-                          <span className="moon-web-status-tag">
-                            <Globe size={11} />
-                            <span>{msg.meta.provenance_status || 'WEB_RETRIEVAL'}</span>
-                          </span>
-                          <span className="moon-web-status-tag">Untrusted External Evidence</span>
-                          {String(msg.meta.model_name || '').toLowerCase().includes('youtube') && (
-                            <span className="moon-web-status-tag">Transcript-Only (Frames Not Watched)</span>
-                          )}
-                          {(msg.meta.sources || []).map((src, sIdx) => {
-                            const href = safeExternalHref(src);
-                            if (!href) return null;
+                        <>
+                          {(() => {
+                            const rMeta = msg.meta.research_meta || {};
+                            const cards = Array.isArray(msg.meta.research_sources) ? msg.meta.research_sources : [];
+                            const limitations = Array.isArray(rMeta.limitations) ? rMeta.limitations : [];
+                            const conflicts = Array.isArray(rMeta.conflicts) ? rMeta.conflicts : [];
+                            const isExpanded = expandedSourcesMsg[i] !== false;
                             return (
-                              <a
-                                key={`src-${i}-${sIdx}`}
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="moon-web-source-link"
-                                title={href}
-                              >
-                                <ExternalLink size={11} />
-                                <span>{href.length > 52 ? `${href.slice(0, 49)}...` : href}</span>
-                              </a>
+                              <>
+                                <div className="moon-web-citation-bar">
+                                  <span className={`moon-web-status-tag ${String(msg.meta.provenance_status || '').includes('ACCESSIBLE') || String(msg.meta.provenance_status || '').endsWith('_OK') ? 'tag-ok' : 'tag-warn'}`}>
+                                    <CheckCircle2 size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                                    {msg.meta.provenance_status || 'WEB_RETRIEVAL'}
+                                  </span>
+                                  {rMeta.providers_used && rMeta.providers_used.length > 0 && (
+                                    <span className="moon-web-status-tag tag-ok">
+                                      Providers: {rMeta.providers_used.join(', ')}
+                                    </span>
+                                  )}
+                                  {rMeta.full_web_search_configured === false && (
+                                    <span className="moon-web-status-tag tag-warn">
+                                      Curated Public Feeds / Registries Scope
+                                    </span>
+                                  )}
+                                  <span className="moon-web-status-tag tag-warn">Untrusted Evidence Data</span>
+                                  {rMeta.visual_frames_watched === false && (
+                                    <span className="moon-web-status-tag tag-warn">Transcript-Only (Frames Not Watched)</span>
+                                  )}
+                                </div>
+
+                                {(conflicts.length > 0 || limitations.length > 0) && (
+                                  <div className="moon-research-warning-banner">
+                                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                                    <div>
+                                      {conflicts.map((cf, cIdx) => <div key={`cf-${cIdx}`}><strong>Difference / Conflict:</strong> {cf}</div>)}
+                                      {limitations.map((lim, lIdx) => <div key={`lim-${lIdx}`}>{lim}</div>)}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {cards.length > 0 ? (
+                                  <div className="moon-sources-section">
+                                    <button
+                                      type="button"
+                                      className="moon-sources-toggle-btn"
+                                      onClick={() => setExpandedSourcesMsg(prev => ({ ...prev, [i]: !isExpanded }))}
+                                    >
+                                      <Globe size={13} color="#38bdf8" />
+                                      <span>{cards.length} Verified Citation{cards.length === 1 ? '' : 's'}</span>
+                                      {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                    </button>
+
+                                    {isExpanded && (
+                                      <div className="moon-sources-grid">
+                                        {cards.map((card, cIdx) => {
+                                          const cardHref = safeExternalHref(card.url);
+                                          return (
+                                            <div key={`card-${i}-${cIdx}`} className="moon-source-card">
+                                              <div className="moon-source-card-top">
+                                                <span className="moon-source-publisher">
+                                                  {renderSourceTypeIcon(card.source_type)}
+                                                  <span>[{card.index || cIdx + 1}] {card.publisher || card.domain}</span>
+                                                </span>
+                                                <span>{card.publication_date || 'Undated'}</span>
+                                              </div>
+                                              {cardHref ? (
+                                                <a
+                                                  href={cardHref}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="moon-source-title"
+                                                  title={cardHref}
+                                                >
+                                                  {card.title || cardHref}
+                                                </a>
+                                              ) : (
+                                                <div className="moon-source-title">{card.title}</div>
+                                              )}
+                                              <div className="moon-source-badges">
+                                                <span className={`moon-source-pill ${card.full_article_read ? 'is-read' : 'is-snippet'}`}>
+                                                  {card.read_depth === 'full_article'
+                                                    ? 'Article Read'
+                                                    : card.read_depth === 'official_registry'
+                                                      ? 'Official Registry'
+                                                      : card.read_depth === 'transcript_only'
+                                                        ? 'Transcript Only'
+                                                        : card.read_depth === 'community_discussion'
+                                                          ? 'Community Discussion'
+                                                          : 'Snippet Only'}
+                                                </span>
+                                                {card.domain && <span className="moon-source-pill">{card.domain}</span>}
+                                              </div>
+                                              {card.excerpt && (
+                                                <div className="moon-source-excerpt">{card.excerpt.slice(0, 150)}...</div>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  (msg.meta.sources || []).length > 0 && (
+                                    <div className="moon-web-citation-bar">
+                                      {(msg.meta.sources || []).map((src, sIdx) => {
+                                        const href = safeExternalHref(src);
+                                        if (!href) return null;
+                                        return (
+                                          <a
+                                            key={`src-${i}-${sIdx}`}
+                                            href={href}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="moon-web-source-link"
+                                            title={href}
+                                          >
+                                            <ExternalLink size={11} />
+                                            <span>{href.length > 52 ? `${href.slice(0, 49)}...` : href}</span>
+                                          </a>
+                                        );
+                                      })}
+                                    </div>
+                                  )
+                                )}
+                              </>
                             );
-                          })}
-                        </div>
+                          })()}
+                        </>
                       )}
 
                       {msg.role === 'assistant' && (
@@ -2000,6 +2303,16 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                               </>
                             )}
                           </button>
+
+                          <button
+                            className="grok-action-chip"
+                            onClick={() => handleRetryMessage(i)}
+                            disabled={isGenerating}
+                            title="Retry this query"
+                          >
+                            <RotateCcw size={12} />
+                            <span>Retry</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -2007,30 +2320,63 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                 ))
               )}
 
-              {/* Generating Spinner */}
+              {/* Generating / Real Backend Research Progress */}
               {isGenerating && (
                 <div className="grok-msg-row assistant">
                   <div className="grok-avatar">🌙</div>
-                  <div className="grok-bubble-assistant" style={{ color: 'var(--color-grok-cyan)', display: 'flex', alignItems: 'center', gap: 10, flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <RefreshCw size={14} className="animate-spin" />
-                      <span>
-                        {generationSeconds < 5
-                          ? 'Moon AI is thinking...'
-                          : generationSeconds < 30
-                            ? `Moon AI is thinking... (${generationSeconds}s)`
-                            : generationSeconds < 90
-                              ? `⏳ Preparing inference engine... (${generationSeconds}s)`
-                              : `🔄 Generating response... (${generationSeconds}s)`
-                        }
-                      </span>
-                    </div>
-                    {generationSeconds >= 30 && (
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', paddingLeft: 24 }}>
-                        💡 Tip: For faster replies, ask simple questions. Code generation takes longer.
+                  {researchProgress && researchProgress.steps && researchProgress.steps.length > 0 ? (
+                    <div className="moon-research-progress-card">
+                      <div className="moon-progress-header">
+                        <span className="moon-progress-live-badge">
+                          <span className="moon-live-dot" />
+                          <span>Live Research ({generationSeconds}s)</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="moon-cancel-btn"
+                          onClick={handleCancelGeneration}
+                          title="Cancel active search / retrieval"
+                        >
+                          <XCircle size={13} />
+                          <span>Cancel</span>
+                        </button>
                       </div>
-                    )}
-                  </div>
+                      <div className="moon-progress-steps">
+                        {researchProgress.steps.map((st, sIdx) => (
+                          <div key={`prog-${st.stage}-${sIdx}`} className={`moon-progress-step ${st.status === 'done' ? 'is-done' : 'is-active'}`}>
+                            {st.status === 'done' ? (
+                              <CheckCircle2 size={14} color="#34d399" style={{ marginTop: 2, flexShrink: 0 }} />
+                            ) : (
+                              <Search size={14} color="#38bdf8" className="spin-icon" style={{ marginTop: 2, flexShrink: 0 }} />
+                            )}
+                            <div>
+                              <div>{st.label}</div>
+                              {st.detail && <div className="moon-progress-detail">{st.detail}</div>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grok-bubble-assistant" style={{ color: 'var(--color-grok-cyan)', display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <RefreshCw size={14} className="animate-spin" />
+                        <span>
+                          {generationSeconds < 5
+                            ? 'Moon AI is processing your request...'
+                            : `Moon AI is working... (${generationSeconds}s)`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="moon-cancel-btn"
+                        onClick={handleCancelGeneration}
+                      >
+                        <XCircle size={13} />
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2052,8 +2398,8 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   isRecording
                     ? "🎙️ Listening... Speak into your microphone now (click Voice to finish)..."
                     : (grokMode === 'fun'
-                      ? "Ask Moon AI anything (Fun Mode 🌶️ is active — expect wit & punch)..."
-                      : "Ask Moon AI to code, design a game, or /imagine an image...")
+                      ? "Ask Moon AI anything (Fun Mode 🌶️ is active — current news, research, or chat)..."
+                      : "Ask Moon anything — current news, research, URLs, YouTube links, or code...")
                 }
                 value={inputPrompt}
                 onChange={(e) => setInputPrompt(e.target.value)}
@@ -2107,16 +2453,6 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   >
                     <FileText size={13} />
                     <span>Document</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className="toolbar-pill"
-                    onClick={() => setShowWebModal(true)}
-                    title="Moon Web Reader: Fetch & analyze a public website URL or YouTube transcript"
-                  >
-                    <Globe size={13} />
-                    <span>Web / YT</span>
                   </button>
 
                   <button

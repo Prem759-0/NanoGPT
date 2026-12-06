@@ -47,6 +47,49 @@ from .grounded_answer import (
     answer_from_web_result,
     answer_from_youtube_result,
 )
+from .intent import (
+    WebRoutingDecision,
+    classify_web_intent,
+)
+from .reddit import (
+    ALLOWED_REDDIT_HOSTS,
+    RedditComment,
+    RedditReadResult,
+    RedditReader,
+    answer_from_reddit_result,
+)
+from .source_registry import (
+    SourceProfile,
+    classify_source_domain,
+    normalize_domain,
+)
+from .ranking import (
+    canonicalize_url,
+    parse_publication_date,
+    rank_and_deduplicate_results,
+)
+from .query_planner import (
+    ResearchPlan,
+    plan_research,
+)
+from .search_providers import (
+    BraveSearchProvider,
+    CuratedNewsRSSProvider,
+    OfficialRegistrySearchProvider,
+    ProviderSearchResponse,
+    SearchProvider,
+    SearchResult,
+    SearXNGSearchProvider,
+)
+from .search import (
+    UnifiedSearchResult,
+    WebSearchEngine,
+)
+from .research import (
+    MultiSourceResearcher,
+    ResearchReport,
+    ResearchSourceEvidence,
+)
 
 __all__ = [
     "SSRFSecurityError",
@@ -77,4 +120,31 @@ __all__ = [
     "parse_youtube_url",
     "answer_from_web_result",
     "answer_from_youtube_result",
+    "WebRoutingDecision",
+    "classify_web_intent",
+    "ALLOWED_REDDIT_HOSTS",
+    "RedditComment",
+    "RedditReadResult",
+    "RedditReader",
+    "answer_from_reddit_result",
+    "SourceProfile",
+    "classify_source_domain",
+    "normalize_domain",
+    "canonicalize_url",
+    "parse_publication_date",
+    "rank_and_deduplicate_results",
+    "ResearchPlan",
+    "plan_research",
+    "ProviderSearchResponse",
+    "SearchProvider",
+    "SearchResult",
+    "BraveSearchProvider",
+    "SearXNGSearchProvider",
+    "CuratedNewsRSSProvider",
+    "OfficialRegistrySearchProvider",
+    "UnifiedSearchResult",
+    "WebSearchEngine",
+    "MultiSourceResearcher",
+    "ResearchReport",
+    "ResearchSourceEvidence",
 ]

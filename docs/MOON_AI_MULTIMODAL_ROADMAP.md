@@ -62,39 +62,40 @@ Moon AI is designed as a unified, autonomous, multimodal intelligence platform c
 - **Status:** `INTERFACE_ESTABLISHED` (Mechanical pipeline verified).
 
 ### 3. Moon Web Intelligence
-- **Role:** Real-time web discovery, live-source comprehension, and objective fact verification.
-- **Crucial Architectural Principle:** **Browsing itself is a tool system connected to Moon, NOT a separate foundation model.**
-- **Current Milestone Status (Phase 2.9.1 — Working URL & YouTube Content Reader Vertical Slice):**
-  - **Implemented & Wired End-to-End:**
-    - **SSRF & Network Isolation Layer:** `core/tools/web/ssrf_guard.py` and `core/tools/web/client.py` (IPv4/IPv6 CIDR blacklists, DNS pinning against rebinding, strict redirect validation up to 3 hops, TLS verification, 2 MB stream cap, connect/read timeouts, bounded `get()` and `post_json()`).
-    - **Untrusted Content Prompt-Injection Boundary:** `core/tools/web/prompt_guard.py` (`wrap_untrusted_content`, `sanitize_untrusted_text`, `<untrusted_external_content>` isolation, delimiter spoofing neutralization).
-    - **Website URL Reading & Content Extraction:** `core/tools/web/extractor.py` (`WebPageReader` pure-Python HTML DOM extraction stripping scripts/nav/footer/ads, plain text/markdown/JSON/CSV/XML/RSS + basic uncompressed literal-text PDF extraction, 16,000-char limit, paywall/login/empty-SPA detection).
-    - **YouTube Transcript & Metadata Reader:** `core/tools/web/youtube.py` (`YouTubeReader` extracting captions/transcripts via SSRF-safe InnerTube ANDROID JSON + HTML fallback & XML TimedText parser without downloading full video files or bypassing login/DRM, reporting manual vs auto-generated ASR, languages, timestamps, and incomplete flags).
-    - **Model-Independent Grounded Synthesis & Backend API:** `core/tools/web/grounded_answer.py`, `POST /api/web/read-url`, `POST /api/web/read-youtube`, and URL/YouTube intent handling in `POST /api/chat`, plus React UI panel/citations (`frontend/src/App.jsx`).
-  - **Not Yet Implemented (Deferred beyond Phase 2.9.1):**
-    - General Web Search (`search.py`), autonomous multi-source query planning/discovery, Reddit thread ingestion (`reddit.py`), autonomous multi-step Research Agent synthesis, and trained neural model tool-calling (`MODEL_NOT_READY` / `AUTHORIZED_BY_PREM = False`).
+- **Role:** Real-time automatic web discovery, multi-source retrieval, and evidence-grounded verification.
+- **Crucial Architectural Principle:** **Browsing itself is a deterministic tool subsystem connected to Moon Chat, NOT a trained generative language model.** Moon's own foundation weights remain `MODEL_NOT_READY` (`AUTHORIZED_BY_PREM = False`); retrieved evidence is summarized deterministically with citations rather than claiming neural reasoning.
+- **Current Milestone Status (Phase 2.9.2 — Automatic Web Search, Multi-Source Research & Unified Chat Experience):**
+  - **Implemented & Unit-Tested:**
+    - **Automatic Intent Router (`core/tools/web/intent.py`):** Deterministic multi-signal routing separating normal local chat (greetings, concepts, math, coding, creative prompts) from direct URL/YouTube/Reddit inspection, contextual session follow-ups, and live web search / multi-source research without requiring a separate Moon Web model or modal.
+    - **Provider-Independent Search Subsystem (`core/tools/web/search.py`, `search_providers/`):** Supports `BraveSearchProvider` (`BRAVE_SEARCH_API_KEY`), `SearXNGSearchProvider` (`SEARXNG_URL` + optional `SEARXNG_ALLOW_LOCALHOST`), `CuratedNewsRSSProvider` (official India/World/Tech RSS feeds & HN Algolia API), and `OfficialRegistrySearchProvider` (`npm` Registry JSON, PyPI JSON, GitHub Releases Atom, arXiv Atom, Wikimedia Action API), with URL SSRF filtering, canonicalization, date validation, deduplication, and domain-diversity ranking (`ranking.py`, `source_registry.py`, `query_planner.py`).
+    - **Multi-Source Research & Grounded Comparison (`core/tools/web/research.py`):** Bounded parallel SSRF-safe extraction across `WebPageReader`, `YouTubeReader`, and `RedditReader` (`reddit.py`), cross-source corroboration/conflict checks, explicit `full_article` vs `snippet_only` vs `transcript_only` vs `community_discussion` distinction, and per-user/session isolated follow-up synthesis.
+    - **Streaming Progress API & Unified React Chat UI (`webapp/main.py`, `frontend/src/App.jsx`):** `POST /api/chat/stream` (SSE real stage events with `AbortController` cancel support), `GET /api/web/providers`, `POST /api/web/search`, `POST /api/web/read-reddit`, expandable source citation cards, Markdown heading/blockquote rendering, retry action, and removal of the required Moon Web model selector / primary URL button clutter.
+  - **Live Verified (No-Key Compliant Public Endpoints):**
+    - Verified live HTTP 200 discovery & extraction across curated India/World/Tech RSS feeds (`The Hindu`, `The Indian Express`, `LiveMint`, `TechCrunch`, `NPR`, `BBC India/World`), `HN Algolia`, `npm`, `PyPI`, `GitHub Releases`, `arXiv`, `Wikimedia Action API`, official Python docs/PEPs, and YouTube TimedText captions.
+  - **Not Configured by Default (Backend Env Only):**
+    - `BRAVE_SEARCH_API_KEY` and `SEARXNG_URL` are not hardcoded or preconfigured. Open-web search adapters are implemented and tested via deterministic fixtures; queries outside zero-key curated feeds/registries return `SEARCH_PROVIDER_NOT_CONFIGURED` honestly rather than fabricating open-web search results.
+  - **Not Implemented Yet (Deferred to Phases 2.9.3+):**
+    - Connection of multi-step web evidence into Moon's own sovereign neural transformer weights (blocked until training is authorized and completed under `AUTHORIZED_BY_PREM = False`), and deeper autonomous Phase 2.9.3 multi-hop research workflows.
   - **Known Provider & Technical Limitations:**
-    - Static HTTP retrieval only — JavaScript-rendered SPAs execute zero JS and return `EXTRACTION_EMPTY`.
-    - Paywalls, login gates, CAPTCHAs, and age/private restrictions are never bypassed (`PAYWALL_OR_GATED` / `LOGIN_REQUIRED`).
-    - YouTube reader interprets text captions/transcripts only — video frames are **not** watched; videos with disabled, private, age-gated, or rate-limited captions report explicit unavailability rather than guessing.
-    - Compressed PDF object streams or scanned image-only PDFs may return empty extracted text.
+    - Zero JavaScript execution (JS-rendered SPAs like raw BBC article HTML yield snippet-only or `EXTRACTION_EMPTY`).
+    - Paywalls, login gates, CAPTCHAs, private YouTube videos, and HTTP 403 endpoints (including unauthenticated `reddit.com/*.json` when rate-limited/blocked) fail closed cleanly without bypass.
+    - YouTube inspection reads captions/transcripts only (`visual_frames_watched = False`).
+    - Summary/comparison synthesis is deterministic and model-independent — NOT equivalent to GPT, Claude, or Gemini neural reasoning.
 - **Architectural Flow:**
   ```
-  User URL / Prompt ──► FastAPI / Moon Chat Intent Router (or Web Modal)
-                             │
-                             ├─► [SafeHTTPClient] (SSRF Guard + DNS Pinning + 2MB Cap)
-                             │        │
-                             │        ▼
-                             │   [Extractor / YouTube Reader] (No JS Execution, Timestamped Captions)
-                             │        │
-                             │        ▼
-                             │   [Prompt Guard] (<untrusted_external_content> Sanitization)
-                             │        │
-                             ▼        ▼
-                         Grounded Citation Synthesizer (Distinguishes Facts vs Interpretation)
-                             │
-                             ▼
-                         Response with Clickable Verified Source URLs & Honest Failure Reporting
+  Normal Chat Composer ──► Automatic Intent Classifier (intent.py)
+                                │
+             ┌──────────────────┼──────────────────────┐
+             ▼                  ▼                      ▼
+       Normal Local       Direct URL / YT /      Web Search / Research Plan
+       Tools / Notice     Reddit Reader          (query_planner.py + search.py)
+                                                        │
+                                                        ▼
+                                          Parallel SSRF-Safe Extraction (research.py)
+                                          + <untrusted_external_content> Sanitization
+                                                        │
+                                                        ▼
+                                          Cross-Source Comparison & Cited Answer (POST SSE)
   ```
 
 ### 4. Moon Code
@@ -164,10 +165,11 @@ Phase 2.6 (Current)   Phase 2.7             Phase 3.0             Phase 3.5
    - Mutual exclusivity of `dry_run` and `smoke_test`.
    - Defense-in-depth optimizer barrier blocking unauthorized execution.
    - 501+ automated regression and security tests passing.
-2. **Phase 2.7 / 2.9.1 (Web Intelligence Foundation & Vertical Slice):**
+2. **Phase 2.7 / 2.9.1 / 2.9.2 (Automatic Web Search, Multi-Source Research & Unified Chat):**
    - **Phase 2.7 (Completed):** Anti-SSRF URL/DNS-pinning guard (`ssrf_guard.py`) and hardened streaming `SafeHTTPClient` (`client.py`).
-   - **Phase 2.9.1 (Completed — URL & YouTube Vertical Slice):** Pure-Python website `WebPageReader` (`extractor.py`), `YouTubeReader` transcript/caption reader (`youtube.py`), `<untrusted_external_content>` prompt-injection sanitizer (`prompt_guard.py`), grounded answer synthesizer (`grounded_answer.py`), FastAPI endpoints (`/api/web/read-url`, `/api/web/read-youtube`, `/api/chat`), and React modal + citations UI.
-   - **Remaining Future Scope (Not Implemented Yet):** Web search (`search.py`), Reddit reader (`reddit.py`), multi-source research synthesizer, and autonomous neural-model tool invocation after authorized training.
+   - **Phase 2.9.1 (Completed — URL & YouTube Vertical Slice):** Website `WebPageReader`, `YouTubeReader`, `<untrusted_external_content>` prompt-injection isolation, grounded synthesis, and URL/YouTube API routes.
+   - **Phase 2.9.2 (Completed — Automatic Search & Research Experience):** Context-aware automatic routing (`intent.py`), provider-independent search engine (`search.py`, `BraveSearchProvider`, `SearXNGSearchProvider`, `CuratedNewsRSSProvider`, `OfficialRegistrySearchProvider`), query planning & deduplication/ranking (`query_planner.py`, `ranking.py`, `source_registry.py`), `RedditReader` (`reddit.py`), `MultiSourceResearcher` (`research.py`) with real POST-SSE streaming (`POST /api/chat/stream`) and unified chat UI with citation cards, cancellation, and retry.
+   - **Remaining Future Scope (Phases 2.9.3–2.9.5 / 3.0):** Deeper autonomous multi-hop research workflows, wiring retrieved evidence into the sovereign Moon neural model once `AUTHORIZED_BY_PREM = True` training completes (`MODEL_NOT_READY`).
 3. **Phase 3.0 (Sovereign Pre-Training Pilot):**
    - Authorized launch of 25.7M Moon Foundation Model from pure random Gaussian scratch on authenticated T4 GPU.
    - Full evaluation suite execution and validation against independent baselines.
