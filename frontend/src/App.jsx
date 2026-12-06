@@ -1,12 +1,21 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   ClerkProvider,
   SignedIn,
   SignedOut,
   UserButton,
   SignInButton,
+  useAuth,
   useUser
 } from '@clerk/clerk-react';
+import {
+  AuthClientError,
+  buildHttpErrorFromResponse,
+  createMoonApiClient,
+  isExplicitDevBypassEnabled,
+  isPublishableClerkKey,
+  sanitizeAuthErrorText,
+} from './apiClient.js';
 import {
   Send,
   Code2,
@@ -61,12 +70,39 @@ import {
 } from 'lucide-react';
 import './App.css';
 
-// Read Clerk key from Vite env or localStorage
-const DEFAULT_CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || localStorage.getItem('clerk_publishable_key') || '';
+// Read Clerk publishable key (never used as a Bearer authentication token)
+const rawClerkKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || (typeof localStorage !== 'undefined' ? localStorage.getItem('clerk_publishable_key') : '') || '';
+const DEFAULT_CLERK_KEY = isPublishableClerkKey(rawClerkKey) ? rawClerkKey.trim() : '';
 
 // Read API base URL for deployment (defaults to live 24/7 Hugging Face Cloud GPU backend)
 const API_BASE = (import.meta.env.VITE_API_URL || 'https://a7006418-moon-ai-backend.hf.space').replace(/\/$/, '');
 const DEFAULT_SOVEREIGN_GPU_URL = '';
+const DEV_AUTH_BYPASS_OPT_IN = isExplicitDevBypassEnabled(import.meta.env || {});
+
+// Default high-performance sovereign models (100% zero-key out of the box)
+const DEFAULT_MODELS = [
+  {
+    id: 'moon-chat-pilot-v0',
+    name: '🌙 Moon Chat — Automatic Research Tools (MODEL_NOT_READY)',
+    type: 'sovereign_scratch',
+    description: 'Moon Chat 25.7M sovereign transformer (Gaussian random scratch; weights MODEL_NOT_READY pending authorized training). Connected to automatic SSRF-safe web search, multi-source research, URL/YouTube/Reddit tools, and deterministic utilities.',
+    active: true,
+    parameters: '25.70M',
+    available: false,
+    dataset_status: 'DATASET_NOT_READY',
+    status: 'MODEL_NOT_READY'
+  },
+  {
+    id: 'utility-deterministic',
+    name: '⚙️ Utility Engine — Deterministic',
+    type: 'deterministic_utility',
+    description: 'Procedural utilities: interactive canvas games, document generators, math, and identity reflexes.',
+    active: false,
+    parameters: 'Deterministic',
+    available: true,
+    status: 'READY'
+  }
+];
 
 const resolveMediaUrl = (url) => {
   if (!url) return '';
@@ -113,135 +149,96 @@ const isWebOrYoutubeIntent = (prompt) => {
 };
 
 
-// Safe API fetch helper that routes directly to Vercel same-origin and sends custom GPU tunnel if set
-const apiFetch = (path, options = {}) => {
-  const customGpuUrl = (typeof localStorage !== 'undefined' && localStorage.getItem('moon_custom_gpu_url') !== null ? localStorage.getItem('moon_custom_gpu_url') : DEFAULT_SOVEREIGN_GPU_URL) || '';
-  const headers = {
-    'ngrok-skip-browser-warning': 'true',
-    ...(customGpuUrl ? { 'X-Custom-Gpu-Url': customGpuUrl } : {}),
-    ...(options.headers || {})
-  };
-  const isVercelOrLocal = typeof window !== 'undefined' && (window.location.hostname.includes('vercel.app') || window.location.hostname === 'localhost');
-  const targetUrl = (path.startsWith('/api') && isVercelOrLocal) ? path : `${API_BASE}${path}`;
-  return fetch(targetUrl, {
-    ...options,
-    headers
-  });
-};
-
-// Default high-performance sovereign models (100% zero-key out of the box)
-const DEFAULT_MODELS = [
-  {
-    id: 'moon-chat-pilot-v0',
-    name: '🌙 Moon Chat — Automatic Research Tools (MODEL_NOT_READY)',
-    type: 'sovereign_scratch',
-    description: 'Moon Chat 25.7M sovereign transformer (Gaussian random scratch; weights MODEL_NOT_READY pending authorized training). Connected to automatic SSRF-safe web search, multi-source research, URL/YouTube/Reddit tools, and deterministic utilities.',
-    active: true,
-    parameters: '25.70M',
-    available: false,
-    dataset_status: 'DATASET_NOT_READY',
-    status: 'MODEL_NOT_READY'
-  },
-  {
-    id: 'utility-deterministic',
-    name: '⚙️ Utility Engine — Deterministic',
-    type: 'deterministic_utility',
-    description: 'Procedural utilities: interactive canvas games, document generators, math, and identity reflexes.',
-    active: false,
-    parameters: 'Deterministic',
-    available: true,
-    status: 'READY'
-  }
-];
-
-// Direct ZeroGPU generator using Gradio 6's verified native API endpoint
-const callGradioChatFn = async (prompt) => {
-  const hfBase = API_BASE.includes('hf.space') ? API_BASE : 'https://a7006418-moon-ai-backend.hf.space';
-  const postUrl = `${hfBase}/gradio_api/call/gradio_chat_fn`;
-  const postRes = await fetch(postUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: [prompt, []] })
-  });
-
-  if (!postRes.ok) {
-    throw new Error(`Cloud engine HTTP ${postRes.status}`);
-  }
-
-  const { event_id } = await postRes.json();
-  if (!event_id) {
-    throw new Error('Cloud engine did not provide an event ID');
-  }
-
-  // Gradio 6 official stream GET URL has NO /v2/ in path:
-  const streamUrl = `${hfBase}/gradio_api/call/gradio_chat_fn/${event_id}`;
-  const streamRes = await fetch(streamUrl);
-  if (!streamRes.ok) {
-    throw new Error(`Failed to read response stream (HTTP ${streamRes.status})`);
-  }
-
-  const text = await streamRes.text();
-  const lines = text.split('\n');
-  for (const line of lines) {
-    if (line.startsWith('data:')) {
-      try {
-        const parsed = JSON.parse(line.slice(5).trim());
-        if (Array.isArray(parsed) && parsed[0]) {
-          const content = String(parsed[0]);
-          if (content.includes('ZeroGPU runs limit') || content.includes('quota')) {
-            throw new Error('ZeroGPU quota limit reached');
-          }
-          return content;
-        }
-      } catch (e) {
-        if (e.message && e.message.includes('ZeroGPU')) throw e;
-      }
-    }
-  }
-
-  const match = text.match(/data:\s*(\[[\s\S]*?\])/);
-  if (match) {
-    const arr = JSON.parse(match[1]);
-    if (arr[0]) {
-      const content = String(arr[0]);
-      if (content.includes('ZeroGPU runs limit') || content.includes('quota')) {
-        throw new Error('ZeroGPU quota limit reached');
-      }
-      return content;
-    }
-  }
-
-  throw new Error('Incomplete response received from cloud engine');
-};
-
 export default function App() {
   const [clerkKey, setClerkKey] = useState(DEFAULT_CLERK_KEY);
 
-  if (clerkKey && clerkKey.startsWith('pk_')) {
+  if (clerkKey && isPublishableClerkKey(clerkKey)) {
     return (
       <ClerkProvider publishableKey={clerkKey}>
-        <GrokWorkspace clerkKey={clerkKey} onUpdateKey={setClerkKey} />
+        <ClerkAuthenticatedWorkspace clerkKey={clerkKey} onUpdateKey={setClerkKey} />
       </ClerkProvider>
     );
   }
 
-  return <GrokWorkspace clerkKey={clerkKey} onUpdateKey={setClerkKey} isGuestMode={true} />;
+  return <SignedOutGuestWorkspace clerkKey={clerkKey} onUpdateKey={setClerkKey} />;
 }
 
-function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
-  // Clerk user hook (safe fallback when in guest mode)
-  let clerkUser = null;
-  try {
-    if (!isGuestMode) {
-      const auth = useUser();
-      clerkUser = auth.user;
-    }
-  } catch (e) {
-    clerkUser = null;
-  }
+function ClerkAuthenticatedWorkspace({ clerkKey, onUpdateKey }) {
+  const auth = useAuth();
+  const userState = useUser();
 
-  // Current User ID
-  const activeUserId = clerkUser ? clerkUser.id : (localStorage.getItem('nanogpt_user_id') || 'guest_user');
+  const authContext = useMemo(() => ({
+    isLoaded: Boolean(auth?.isLoaded),
+    isSignedIn: Boolean(auth?.isSignedIn),
+    userId: auth?.userId || userState?.user?.id || null,
+    user: userState?.user || null,
+    getToken: auth?.getToken,
+    hasClerkProvider: true,
+    devBypass: DEV_AUTH_BYPASS_OPT_IN,
+  }), [auth?.isLoaded, auth?.isSignedIn, auth?.userId, auth?.getToken, userState?.user]);
+
+  return <GrokWorkspace clerkKey={clerkKey} onUpdateKey={onUpdateKey} isGuestMode={false} authContext={authContext} />;
+}
+
+function SignedOutGuestWorkspace({ clerkKey, onUpdateKey }) {
+  const authContext = useMemo(() => ({
+    isLoaded: true,
+    isSignedIn: false,
+    userId: null,
+    user: null,
+    getToken: async () => null,
+    hasClerkProvider: false,
+    devBypass: DEV_AUTH_BYPASS_OPT_IN,
+  }), []);
+
+  return <GrokWorkspace clerkKey={clerkKey} onUpdateKey={onUpdateKey} isGuestMode={true} authContext={authContext} />;
+}
+
+function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode, authContext }) {
+  const isAuthLoaded = Boolean(authContext?.isLoaded);
+  const isSignedIn = Boolean(authContext?.isSignedIn);
+  const devBypassActive = Boolean(authContext?.devBypass);
+  const canCallProtectedApi = (isAuthLoaded && isSignedIn) || devBypassActive;
+
+  // Authoritative client display/cache scope derived from Clerk verified userId (never spoofed in requests)
+  const activeUserId = isSignedIn && authContext?.userId
+    ? authContext.userId
+    : (devBypassActive ? 'dev_local_user' : 'signed_out');
+
+  const authStateRef = useRef(authContext);
+  useEffect(() => {
+    authStateRef.current = authContext;
+  }, [authContext]);
+
+  const customGpuRef = useRef('');
+  const { apiFetch } = useMemo(() => createMoonApiClient({
+    apiBase: API_BASE,
+    getAuthState: () => authStateRef.current,
+    getCustomGpuUrl: () => customGpuRef.current,
+    env: import.meta.env || {},
+  }), []);
+
+  const [authNotice, setAuthNotice] = useState(null);
+  const [docError, setDocError] = useState(null);
+
+  const applyAuthErrorNotice = (err) => {
+    if (!err) return;
+    const code = err.code || (err.statusCode === 403 ? 'HTTP_403' : (err.statusCode === 401 ? 'SESSION_EXPIRED' : 'BACKEND_UNAVAILABLE'));
+    const safeMsg = sanitizeAuthErrorText(err.userMessage || err.message || 'Authentication error.');
+    const titleMap = {
+      AUTH_REQUIRED: 'Sign in required for protected Moon AI features',
+      TOKEN_UNAVAILABLE: 'Session token unavailable',
+      SESSION_EXPIRED: 'Session expired or unauthorized (HTTP 401)',
+      HTTP_403: 'Access denied (HTTP 403)',
+      BACKEND_UNAVAILABLE: 'Backend service unavailable',
+      HTTP_ERROR: 'Request error',
+    };
+    setAuthNotice({
+      code,
+      title: titleMap[code] || 'Authentication notice',
+      message: safeMsg,
+    });
+  };
 
   // State
   const [sidebarOpen, setSidebarOpen] = useState(() => {
@@ -359,6 +356,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
   };
 
   useEffect(() => {
+    customGpuRef.current = customGpuUrl || '';
     checkGpuHealth();
     const interval = setInterval(() => checkGpuHealth(), 30000);
     return () => clearInterval(interval);
@@ -444,17 +442,26 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
   useEffect(() => {
     fetchModels();
     fetchModelInfo();
-    fetchSessions();
     fetchDatasetProgress();
     fetchWebProviders();
-  }, [activeUserId]);
+    if (canCallProtectedApi) {
+      setAuthNotice(prev => (
+        prev && (prev.code === 'AUTH_REQUIRED' || prev.code === 'TOKEN_UNAVAILABLE' || prev.code === 'SESSION_EXPIRED')
+          ? null
+          : prev
+      ));
+      fetchSessions();
+    } else if (isAuthLoaded) {
+      setSessions([]);
+    }
+  }, [activeUserId, canCallProtectedApi, isAuthLoaded]);
 
   // Load session messages when active session changes
   useEffect(() => {
-    if (currentSessionId) {
+    if (currentSessionId && canCallProtectedApi) {
       fetchSessionMessages(currentSessionId);
     }
-  }, [currentSessionId]);
+  }, [currentSessionId, canCallProtectedApi]);
 
   // Fetch Available Models
   const fetchModels = async () => {
@@ -511,28 +518,37 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     }
   };
 
-  // Fetch Chat Sessions
+  // Fetch Chat Sessions (identity comes strictly from verified JWT sub on backend)
   const fetchSessions = async () => {
+    if (!canCallProtectedApi) {
+      return;
+    }
     try {
-      const res = await apiFetch(`/api/sessions?user_id=${encodeURIComponent(activeUserId)}`, {
-        headers: { 'X-User-Id': activeUserId }
-      });
+      const res = await apiFetch('/api/sessions');
       if (res.ok) {
         const ct = res.headers.get('content-type') || '';
         if (ct.includes('application/json')) {
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
+          if (Array.isArray(data)) {
             setSessions(data);
             try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(data)); } catch (e) {}
-            if (!currentSessionId) setCurrentSessionId(data[0].id);
+            if (data.length > 0 && !currentSessionId) setCurrentSessionId(data[0].id);
             return;
           }
         }
+      } else {
+        const err = await buildHttpErrorFromResponse(res);
+        applyAuthErrorNotice(err);
+        return;
       }
     } catch (e) {
-      console.warn('Failed to fetch sessions from server:', e);
+      if (e?.isAuthError) {
+        applyAuthErrorNotice(e);
+        return;
+      }
+      console.warn('Failed to fetch sessions from server:', sanitizeAuthErrorText(e?.message));
     }
-    // Fallback to local storage so sidebar is never blank
+    // Fallback to local storage only on transient non-auth errors for the signed-in scope
     try {
       const local = JSON.parse(localStorage.getItem(`moon_sessions_${activeUserId}`) || '[]');
       if (local && local.length > 0) {
@@ -544,7 +560,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
 
   // Fetch Messages for a Session
   const fetchSessionMessages = async (sessionId) => {
-    if (isGenerating) return; // Guard against overwriting optimistic user prompt while generating
+    if (isGenerating || !canCallProtectedApi) return;
     try {
       const res = await apiFetch(`/api/sessions/${sessionId}`);
       if (res.ok) {
@@ -557,11 +573,18 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
             return;
           }
         }
+      } else {
+        const err = await buildHttpErrorFromResponse(res);
+        applyAuthErrorNotice(err);
+        return;
       }
     } catch (e) {
-      console.warn('Failed to load session messages from server:', e);
+      if (e?.isAuthError) {
+        applyAuthErrorNotice(e);
+        return;
+      }
+      console.warn('Failed to load session messages from server:', sanitizeAuthErrorText(e?.message));
     }
-    // Fallback to local storage
     try {
       const localMsgs = JSON.parse(localStorage.getItem(`moon_msgs_${sessionId}`) || '[]');
       if (localMsgs.length > 0) {
@@ -572,6 +595,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
 
   // Switch Active Model
   const handleModelChange = async (newModelId) => {
+    if (!canCallProtectedApi) {
+      applyAuthErrorNotice(new AuthClientError('AUTH_REQUIRED', 'Sign in with Clerk before switching active models.', 401));
+      return;
+    }
     setActiveModel(newModelId);
     try {
       const res = await apiFetch('/api/switch-model', {
@@ -582,52 +609,80 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       if (res.ok) {
         await fetchModelInfo();
         await fetchModels();
+      } else {
+        applyAuthErrorNotice(await buildHttpErrorFromResponse(res));
       }
     } catch (e) {
-      console.error('Failed to switch model:', e);
+      if (e?.isAuthError) applyAuthErrorNotice(e);
+      console.error('Failed to switch model:', sanitizeAuthErrorText(e?.message));
     }
   };
 
   // Start New Chat Session
   const handleNewSession = async () => {
-    const newSessionId = `session_${Date.now()}`;
-    const newSession = {
-      id: newSessionId,
-      title: 'New Chat',
-      created_at: new Date().toISOString()
-    };
-    setCurrentSessionId(newSessionId);
-    localStorage.setItem('nanogpt_session_id', newSessionId);
-    setMessages([]);
-    setSessions(prev => {
-      const updated = [newSession, ...prev.filter(s => s.id !== newSessionId)];
-      try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(updated)); } catch (e) {}
-      return updated;
-    });
-
+    if (!canCallProtectedApi) {
+      applyAuthErrorNotice(new AuthClientError('AUTH_REQUIRED', 'Sign in with Clerk to create and save a new chat session.', 401));
+      return;
+    }
+    setAuthNotice(null);
     try {
-      await apiFetch('/api/sessions', {
+      const res = await apiFetch('/api/sessions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
-        body: JSON.stringify({ id: newSessionId, title: 'New Chat', user_id: activeUserId })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'New Chat' })
+      });
+      if (!res.ok) {
+        applyAuthErrorNotice(await buildHttpErrorFromResponse(res));
+        return;
+      }
+      const data = await res.json();
+      const serverSessionId = data.session_id || `session_${Date.now()}`;
+      const newSession = {
+        id: serverSessionId,
+        title: data.title || 'New Chat',
+        created_at: new Date().toISOString()
+      };
+      setCurrentSessionId(serverSessionId);
+      localStorage.setItem('nanogpt_session_id', serverSessionId);
+      setMessages([]);
+      setSessions(prev => {
+        const updated = [newSession, ...prev.filter(s => s.id !== serverSessionId)];
+        try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(updated)); } catch (e) {}
+        return updated;
       });
     } catch (e) {
-      console.warn('Could not sync new session to server:', e);
+      if (e?.isAuthError) {
+        applyAuthErrorNotice(e);
+      } else {
+        console.warn('Could not sync new session to server:', sanitizeAuthErrorText(e?.message));
+      }
     }
   };
 
   // Delete Session
   const handleDeleteSession = async (sessionId, e) => {
     e.stopPropagation();
+    if (!canCallProtectedApi) {
+      applyAuthErrorNotice(new AuthClientError('AUTH_REQUIRED', 'Sign in with Clerk before modifying saved sessions.', 401));
+      return;
+    }
     try {
-      await apiFetch(`/api/sessions/${sessionId}`, { method: 'DELETE' });
-    } catch (e) {
-      console.warn('Failed to delete session on server:', e);
+      const res = await apiFetch(`/api/sessions/${sessionId}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) {
+        applyAuthErrorNotice(await buildHttpErrorFromResponse(res));
+        return;
+      }
+    } catch (err) {
+      if (err?.isAuthError) {
+        applyAuthErrorNotice(err);
+        return;
+      }
+      console.warn('Failed to delete session on server:', sanitizeAuthErrorText(err?.message));
     }
     const remaining = sessions.filter(s => s.id !== sessionId);
     setSessions(remaining);
-    try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(remaining)); } catch (e) {}
-    try { localStorage.removeItem(`moon_msgs_${sessionId}`); } catch (e) {}
+    try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(remaining)); } catch (err) {}
+    try { localStorage.removeItem(`moon_msgs_${sessionId}`); } catch (err) {}
     if (currentSessionId === sessionId) {
       if (remaining.length > 0) {
         setCurrentSessionId(remaining[0].id);
@@ -901,7 +956,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       const q = webQuestionInput.trim();
       const res = await apiFetch('/api/web/read-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: targetUrl,
           question: q || null,
@@ -909,17 +964,15 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
         })
       });
       if (!res.ok) {
-        let detail = `Request failed (${res.status})`;
-        try {
-          const errJson = await res.json();
-          if (errJson.detail) detail = typeof errJson.detail === 'string' ? errJson.detail : JSON.stringify(errJson.detail);
-        } catch {}
-        throw new Error(detail);
+        const httpErr = await buildHttpErrorFromResponse(res);
+        applyAuthErrorNotice(httpErr);
+        throw httpErr;
       }
       const data = await res.json();
       setWebResult(data);
     } catch (err) {
-      setWebError(err.message || 'Failed to read public webpage.');
+      if (err?.isAuthError) applyAuthErrorNotice(err);
+      setWebError(sanitizeAuthErrorText(err?.userMessage || err?.message) || 'Failed to read public webpage.');
     } finally {
       setWebLoading(false);
     }
@@ -937,7 +990,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       const lang = ytLanguageInput.trim();
       const res = await apiFetch('/api/web/read-youtube', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: targetUrl,
           language: lang || null,
@@ -947,17 +1000,15 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
         })
       });
       if (!res.ok) {
-        let detail = `Request failed (${res.status})`;
-        try {
-          const errJson = await res.json();
-          if (errJson.detail) detail = typeof errJson.detail === 'string' ? errJson.detail : JSON.stringify(errJson.detail);
-        } catch {}
-        throw new Error(detail);
+        const httpErr = await buildHttpErrorFromResponse(res);
+        applyAuthErrorNotice(httpErr);
+        throw httpErr;
       }
       const data = await res.json();
       setYtResult(data);
     } catch (err) {
-      setYtError(err.message || 'Failed to retrieve YouTube transcript.');
+      if (err?.isAuthError) applyAuthErrorNotice(err);
+      setYtError(sanitizeAuthErrorText(err?.userMessage || err?.message) || 'Failed to retrieve YouTube transcript.');
     } finally {
       setYtLoading(false);
     }
@@ -1054,10 +1105,22 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     let prompt = (directPrompt !== null ? directPrompt : inputPrompt).trim();
     if (!prompt || isGenerating) return;
 
+    if (!canCallProtectedApi) {
+      applyAuthErrorNotice(
+        new AuthClientError(
+          'AUTH_REQUIRED',
+          'Please sign in with Clerk before sending chat or research requests.',
+          401
+        )
+      );
+      return;
+    }
+    setAuthNotice(null);
+
     // Halt any active speech and speech-to-text recording
     stopSpeaking();
     if (isRecording || isRecordingRef.current) {
-      try { recognitionRef.current?.stop(); } catch (e) { }
+      try { recognitionRef.current?.stop(); } catch (err) { }
       setIsRecording(false);
       isRecordingRef.current = false;
     }
@@ -1070,32 +1133,13 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    // Ensure we have a valid session ID
+    // Preserve active session ID if present; let server create/bind authoritative user session when null
     let activeSessionId = currentSessionId;
-    if (!activeSessionId) {
-      activeSessionId = `session_${Date.now()}`;
-      setCurrentSessionId(activeSessionId);
-      localStorage.setItem('nanogpt_session_id', activeSessionId);
-    }
 
     // Optimistically append user message
     const tempUserMsg = { role: 'user', content: prompt, timestamp: new Date().toISOString() };
     const updatedMessagesWithUser = [...messages, tempUserMsg];
     setMessages(updatedMessagesWithUser);
-
-    // Update or create session title in sidebar
-    const cleanTitle = prompt.length > 28 ? prompt.slice(0, 28) + '...' : prompt;
-    setSessions(prev => {
-      const existing = prev.find(s => s.id === activeSessionId);
-      let nextSessions;
-      if (existing) {
-        nextSessions = prev.map(s => s.id === activeSessionId ? { ...s, title: s.title === 'New Chat' || !s.title ? cleanTitle : s.title } : s);
-      } else {
-        nextSessions = [{ id: activeSessionId, title: cleanTitle, created_at: new Date().toISOString() }, ...prev];
-      }
-      try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(nextSessions)); } catch (e) {}
-      return nextSessions;
-    });
 
     const isCodeQuery = prompt.toLowerCase().includes('game') || prompt.toLowerCase().includes('code') || prompt.toLowerCase().includes('write') || prompt.startsWith('/code');
     const tokenBudget = isCodeQuery ? 400 : 160;
@@ -1118,6 +1162,8 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
       }
     }
 
+    const cleanTitle = prompt.length > 28 ? prompt.slice(0, 28) + '...' : prompt;
+
     const applyBackendChatResult = (data, metaObj) => {
       let text = '';
       if (data && data.reply) {
@@ -1133,10 +1179,18 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
         if (Array.isArray(data.sources)) metaObj.sources = data.sources;
         if (Array.isArray(data.research_sources)) metaObj.research_sources = data.research_sources;
         if (data.research_meta) metaObj.research_meta = data.research_meta;
-        if (data.session_id && data.session_id !== activeSessionId) {
+        if (data.session_id) {
           activeSessionId = data.session_id;
           setCurrentSessionId(data.session_id);
           localStorage.setItem('nanogpt_session_id', data.session_id);
+          setSessions(prev => {
+            const exists = prev.some(s => s.id === data.session_id);
+            const nextSessions = exists
+              ? prev.map(s => s.id === data.session_id ? { ...s, title: s.title === 'New Chat' || !s.title ? cleanTitle : s.title } : s)
+              : [{ id: data.session_id, title: cleanTitle, created_at: new Date().toISOString() }, ...prev];
+            try { localStorage.setItem(`moon_sessions_${activeUserId}`, JSON.stringify(nextSessions)); } catch (err) {}
+            return nextSessions;
+          });
         }
       }
       return text;
@@ -1158,7 +1212,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
           const docRes = await apiFetch('/api/multimodal/dispatch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: outgoingMessage, user_id: activeUserId }),
+            body: JSON.stringify({ prompt: outgoingMessage }),
             signal: controller.signal
           });
           if (docRes.ok) {
@@ -1172,18 +1226,22 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
               }
               success = true;
             }
+          } else if (docRes.status === 401 || docRes.status === 403) {
+            const authErr = await buildHttpErrorFromResponse(docRes);
+            applyAuthErrorNotice(authErr);
+            throw authErr;
           }
         } catch (docErr) {
-          if (docErr.name === 'AbortError') throw docErr;
-          console.warn('Multimodal document dispatch failed, falling back to unified chat:', docErr);
+          if (docErr.name === 'AbortError' || docErr?.isAuthError) throw docErr;
+          console.warn('Multimodal document dispatch failed, falling back to unified chat:', sanitizeAuthErrorText(docErr?.message));
         }
       }
 
-      // 0. Optional Custom Colab GPU Call (strictly excluded for web/research/multimodal queries)
+      // 0. Optional Custom Colab GPU Call (strictly excluded for web/research/multimodal queries; never sends Clerk JWT)
       const customGpu = (!isMultimodal && (typeof localStorage !== 'undefined' && localStorage.getItem('moon_custom_gpu_url') !== null
         ? localStorage.getItem('moon_custom_gpu_url')
         : DEFAULT_SOVEREIGN_GPU_URL)) || '';
-      if (customGpu) {
+      if (!success && customGpu) {
         try {
           const cleanGpu = customGpu.trim().replace(/\/+$/, '');
           const endpoint = cleanGpu.endsWith('/api/chat') ? cleanGpu : `${cleanGpu}/api/chat`;
@@ -1207,139 +1265,129 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
           }
         } catch (gpuErr) {
           if (gpuErr.name === 'AbortError') throw gpuErr;
-          console.warn('Direct Colab GPU call failed, falling back to sovereign engine:', gpuErr);
+          console.warn('Direct Colab GPU call failed, falling back to sovereign engine:', sanitizeAuthErrorText(gpuErr?.message));
         }
       }
 
       // 1. Primary Unified Backend with Real POST-SSE Streaming Progress (/api/chat/stream)
       if (!success) {
         try {
+          const streamPayload = {
+            message: outgoingMessage,
+            max_new_tokens: tokenBudget,
+            temperature: grokMode === 'fun' ? 0.85 : 0.65
+          };
+          if (activeSessionId) streamPayload.session_id = activeSessionId;
+
           const streamRes = await apiFetch('/api/chat/stream', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
-            body: JSON.stringify({
-              message: outgoingMessage,
-              session_id: activeSessionId,
-              user_id: activeUserId,
-              max_new_tokens: tokenBudget,
-              temperature: grokMode === 'fun' ? 0.85 : 0.65
-            }),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'text/event-stream'
+            },
+            body: JSON.stringify(streamPayload),
             signal: controller.signal
           });
 
-          const ct = streamRes.headers.get('content-type') || '';
-          if (streamRes.ok && ct.includes('text/event-stream') && streamRes.body) {
-            const reader = streamRes.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
+          if (!streamRes.ok) {
+            const streamHttpErr = await buildHttpErrorFromResponse(streamRes);
+            if (streamRes.status === 401 || streamRes.status === 403 || streamRes.status >= 500) {
+              applyAuthErrorNotice(streamHttpErr);
+              throw streamHttpErr;
+            }
+          } else {
+            const ct = streamRes.headers.get('content-type') || '';
+            if (ct.includes('text/event-stream') && streamRes.body) {
+              const reader = streamRes.body.getReader();
+              const decoder = new TextDecoder();
+              let buffer = '';
 
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              buffer += decoder.decode(value, { stream: true });
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
 
-              let sepIdx;
-              while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
-                const rawBlock = buffer.slice(0, sepIdx);
-                buffer = buffer.slice(sepIdx + 2);
-                const lines = rawBlock.split('\n');
-                let evtName = 'message';
-                const dataParts = [];
-                for (const ln of lines) {
-                  if (ln.startsWith('event:')) {
-                    evtName = ln.slice(6).trim();
-                  } else if (ln.startsWith('data:')) {
-                    dataParts.push(ln.slice(5).trim());
-                  }
-                }
-                if (dataParts.length > 0) {
-                  try {
-                    const parsedEvt = JSON.parse(dataParts.join('\n'));
-                    if (evtName === 'progress' || parsedEvt.type === 'progress') {
-                      applyStreamProgressEvent(parsedEvt);
-                    } else if (evtName === 'result' || parsedEvt.type === 'result') {
-                      replyText = applyBackendChatResult(parsedEvt.data || parsedEvt, meta);
-                      if (replyText) success = true;
-                    } else if (evtName === 'error' || parsedEvt.type === 'error') {
-                      throw new Error(parsedEvt.detail || 'Stream execution error');
+                let sepIdx;
+                while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+                  const rawBlock = buffer.slice(0, sepIdx);
+                  buffer = buffer.slice(sepIdx + 2);
+                  const lines = rawBlock.split('\n');
+                  let evtName = 'message';
+                  const dataParts = [];
+                  for (const ln of lines) {
+                    if (ln.startsWith('event:')) {
+                      evtName = ln.slice(6).trim();
+                    } else if (ln.startsWith('data:')) {
+                      dataParts.push(ln.slice(5).trim());
                     }
-                  } catch (parseErr) {
-                    if (parseErr.message && parseErr.message.includes('Stream execution')) throw parseErr;
+                  }
+                  if (dataParts.length > 0) {
+                    try {
+                      const parsedEvt = JSON.parse(dataParts.join('\n'));
+                      if (evtName === 'progress' || parsedEvt.type === 'progress') {
+                        applyStreamProgressEvent(parsedEvt);
+                      } else if (evtName === 'result' || parsedEvt.type === 'result') {
+                        replyText = applyBackendChatResult(parsedEvt.data || parsedEvt, meta);
+                        if (replyText) success = true;
+                      } else if (evtName === 'error' || parsedEvt.type === 'error') {
+                        throw new Error(sanitizeAuthErrorText(parsedEvt.detail) || 'Stream execution error');
+                      }
+                    } catch (parseErr) {
+                      if (parseErr.message && parseErr.message.includes('Stream execution')) throw parseErr;
+                    }
                   }
                 }
               }
-            }
-          } else if (streamRes.ok && ct.includes('application/json')) {
-            const jsonData = await streamRes.json();
-            replyText = applyBackendChatResult(jsonData, meta);
-            if (replyText) success = true;
-          }
-        } catch (streamErr) {
-          if (streamErr.name === 'AbortError') throw streamErr;
-          console.warn('SSE stream failed, falling back to /api/chat:', streamErr);
-        }
-      }
-
-      // 1b. Non-streaming /api/chat fallback on same origin
-      if (!success) {
-        try {
-          const res = await apiFetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
-            body: JSON.stringify({
-              message: outgoingMessage,
-              session_id: activeSessionId,
-              user_id: activeUserId,
-              max_new_tokens: tokenBudget,
-              temperature: grokMode === 'fun' ? 0.85 : 0.65
-            }),
-            signal: controller.signal
-          });
-
-          if (res.ok) {
-            const ct = res.headers.get('content-type') || '';
-            if (ct.includes('application/json')) {
-              const data = await res.json();
-              replyText = applyBackendChatResult(data, meta);
+            } else if (ct.includes('application/json')) {
+              const jsonData = await streamRes.json();
+              replyText = applyBackendChatResult(jsonData, meta);
               if (replyText) success = true;
             }
           }
-        } catch (vercelErr) {
-          if (vercelErr.name === 'AbortError') throw vercelErr;
-          console.warn('API /api/chat attempt failed, trying fallback engines:', vercelErr);
+        } catch (streamErr) {
+          if (streamErr.name === 'AbortError' || streamErr?.isAuthError) {
+            if (streamErr?.isAuthError) applyAuthErrorNotice(streamErr);
+            throw streamErr;
+          }
+          console.warn('SSE stream unavailable, attempting single /api/chat fallback:', sanitizeAuthErrorText(streamErr?.message));
         }
       }
 
-      // 2. Fallback to ZeroGPU Hugging Face Space or local port 8000
+      // 1b. Non-streaming /api/chat fallback on same authenticated client (no unauthenticated bypasses)
       if (!success) {
-        try {
-          replyText = await callGradioChatFn(outgoingMessage);
-          meta.model_name = 'Moon AI Sovereign Core (ZeroGPU Cloud Engine)';
-          meta.device = 'Cloud NVIDIA GPU';
-          success = true;
-        } catch (gradioErr) {
-          if (gradioErr.name === 'AbortError') throw gradioErr;
-          console.warn('Direct Gradio call failed, trying local port 8000:', gradioErr);
-          const localRes = await fetch('http://localhost:8000/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-User-Id': activeUserId },
-            body: JSON.stringify({
-              message: outgoingMessage,
-              session_id: activeSessionId,
-              user_id: activeUserId,
-              max_new_tokens: tokenBudget,
-              temperature: grokMode === 'fun' ? 0.85 : 0.65
-            }),
-            signal: controller.signal
-          });
+        const chatPayload = {
+          message: outgoingMessage,
+          max_new_tokens: tokenBudget,
+          temperature: grokMode === 'fun' ? 0.85 : 0.65
+        };
+        if (activeSessionId) chatPayload.session_id = activeSessionId;
 
-          if (!localRes.ok) {
-            throw new Error(`Inference returned status ${localRes.status}`);
-          }
-          const localData = await localRes.json();
-          replyText = applyBackendChatResult(localData, meta);
-          success = true;
+        const res = await apiFetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(chatPayload),
+          signal: controller.signal
+        });
+
+        if (!res.ok) {
+          const chatErr = await buildHttpErrorFromResponse(res);
+          applyAuthErrorNotice(chatErr);
+          throw chatErr;
         }
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          replyText = applyBackendChatResult(data, meta);
+          if (replyText) success = true;
+        }
+      }
+
+      if (!success || !replyText) {
+        throw new AuthClientError(
+          'BACKEND_UNAVAILABLE',
+          'Backend returned an empty response. Please retry or check server status.',
+          503
+        );
       }
 
       const assistantMsg = {
@@ -1351,7 +1399,9 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
 
       const finalMessages = [...updatedMessagesWithUser, assistantMsg];
       setMessages(finalMessages);
-      try { localStorage.setItem(`moon_msgs_${activeSessionId}`, JSON.stringify(finalMessages)); } catch (e) {}
+      if (activeSessionId) {
+        try { localStorage.setItem(`moon_msgs_${activeSessionId}`, JSON.stringify(finalMessages)); } catch (err) {}
+      }
 
       // Auto-open code/HTML artifacts cleanly without overriding multi-source research answers
       if (!meta.is_web_retrieval) {
@@ -1370,10 +1420,12 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
         };
         setMessages(prev => [...prev, cancelMsg]);
       } else {
-        console.error('Generation error:', err);
+        if (err?.isAuthError) applyAuthErrorNotice(err);
+        const safeErrMsg = sanitizeAuthErrorText(err?.userMessage || err?.message) || 'Backend connection error.';
+        console.error('Generation error:', safeErrMsg);
         const errMsg = {
           role: 'assistant',
-          content: `⚠️ Error during generation: ${err.message}. Please check backend connection or retry.`,
+          content: `⚠️ ${safeErrMsg}`,
           timestamp: new Date().toISOString()
         };
         setMessages(prev => [...prev, errMsg]);
@@ -1414,18 +1466,28 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
     setCanvasDrawerOpen(true);
   };
 
-  // Prompt Clerk Key Input Modal
+  // Prompt Clerk Publishable Key Input Modal (strictly pk_*, never session JWT or secret sk_*)
   const handleConfigureClerk = () => {
     const key = prompt(
       '🔑 Setup Clerk User Authentication (Google / GitHub / Email Login):\n\n' +
       'Paste your Clerk Publishable Key (from https://dashboard.clerk.com):\n' +
       '(Example: pk_test_...)\n\n' +
-      'Click Cancel to remain in Sovereign Guest mode.'
+      'Note: Publishable keys identify your Clerk app only; backend authorization requires signing in through Clerk.'
     );
-    if (key && key.trim().startsWith('pk_')) {
-      localStorage.setItem('clerk_publishable_key', key.trim());
-      onUpdateKey(key.trim());
+    if (!key) return;
+    const trimmed = key.trim();
+    if (!isPublishableClerkKey(trimmed)) {
+      applyAuthErrorNotice(
+        new AuthClientError(
+          'TOKEN_UNAVAILABLE',
+          'Rejected invalid Clerk publishable key. Only Clerk pk_test_ / pk_live_ keys are permitted here.',
+          401
+        )
+      );
+      return;
     }
+    localStorage.setItem('clerk_publishable_key', trimmed);
+    onUpdateKey(trimmed);
   };
 
   // Prompt Google Gemini Pro Key Input Modal
@@ -2069,6 +2131,65 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
         <div className="grok-workspace">
           <div className="grok-messages-panel">
             <div className="grok-messages-inner">
+              {(!canCallProtectedApi || authNotice) && (
+                <div
+                  role="status"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 14px',
+                    marginBottom: 14,
+                    borderRadius: 10,
+                    background: authNotice?.code === 'HTTP_403' || authNotice?.code === 'SESSION_EXPIRED' || authNotice?.code === 'TOKEN_UNAVAILABLE'
+                      ? 'rgba(239, 68, 68, 0.12)'
+                      : 'rgba(59, 130, 246, 0.12)',
+                    border: authNotice?.code === 'HTTP_403' || authNotice?.code === 'SESSION_EXPIRED' || authNotice?.code === 'TOKEN_UNAVAILABLE'
+                      ? '1px solid rgba(239, 68, 68, 0.35)'
+                      : '1px solid rgba(59, 130, 246, 0.35)',
+                    color: '#e2e8f0',
+                    fontSize: '0.82rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Lock size={15} color={authNotice ? '#fca5a5' : '#60a5fa'} />
+                    <div>
+                      <div style={{ fontWeight: 600 }}>
+                        {authNotice ? authNotice.title : 'Signed out — Sign in required for chat, sessions, and web tools'}
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: 2 }}>
+                        {authNotice
+                          ? authNotice.message
+                          : 'Health checks, model metadata, and verified dataset progress remain publicly readable without sign-in.'}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    {isGuestMode ? (
+                      <button type="button" className="grok-btn-primary" onClick={handleConfigureClerk}>
+                        <span>Configure Clerk Sign In</span>
+                      </button>
+                    ) : !isSignedIn ? (
+                      <SignInButton mode="modal">
+                        <button type="button" className="grok-btn-primary">Sign In</button>
+                      </SignInButton>
+                    ) : null}
+                    {authNotice && (
+                      <button
+                        type="button"
+                        className="grok-btn-ghost"
+                        onClick={() => setAuthNotice(null)}
+                        title="Dismiss notice"
+                        style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {messages.length === 0 && !isGenerating ? (
                 /* Moon AI Hero Screen */
                 <div className="grok-hero">
@@ -2744,6 +2865,12 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                 </div>
               )}
 
+              {docError && (
+                <div style={{ padding: '10px 12px', borderRadius: 6, background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fca5a5', fontSize: '0.8rem', marginBottom: 14 }}>
+                  {docError}
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
                 <button className="grok-btn-ghost" onClick={() => setShowDocModal(false)}>
                   Cancel
@@ -2754,6 +2881,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                   onClick={async () => {
                     setDocLoading(true);
                     setDocResult(null);
+                    setDocError(null);
                     try {
                       const res = await apiFetch('/api/document/generate', {
                         method: 'POST',
@@ -2772,10 +2900,13 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode }) {
                         const data = await res.json();
                         setDocResult(data);
                       } else {
-                        alert('Generation failed: ' + res.statusText);
+                        const httpErr = await buildHttpErrorFromResponse(res);
+                        applyAuthErrorNotice(httpErr);
+                        setDocError(httpErr.userMessage);
                       }
                     } catch (err) {
-                      alert('Error: ' + err.message);
+                      if (err?.isAuthError) applyAuthErrorNotice(err);
+                      setDocError(sanitizeAuthErrorText(err?.userMessage || err?.message) || 'Document generation failed.');
                     } finally {
                       setDocLoading(false);
                     }

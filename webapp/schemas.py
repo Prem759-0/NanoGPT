@@ -235,7 +235,7 @@ class DocumentParseResponse(BaseModel):
 
 class MultimodalDispatchRequest(BaseModel):
     prompt: str = Field(..., min_length=1, description="Multimodal instruction or generation prompt")
-    user_id: Optional[str] = "guest"
+    user_id: Optional[str] = None
     extra_args: Optional[Dict[str, Any]] = None
 
 class MultimodalDispatchResponse(BaseModel):
