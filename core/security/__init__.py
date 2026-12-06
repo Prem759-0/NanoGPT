@@ -40,6 +40,18 @@ from core.security.secret_hygiene import (
     scan_text_for_secrets,
     scan_files_for_real_secrets,
 )
+from core.security.cors import (
+    CORSConfigurationError,
+    is_production_runtime,
+    parse_cors_origins,
+    get_allowed_cors_origins,
+)
+from core.security.clerk_auth import (
+    AuthenticatedUser,
+    ClerkJWTVerifier,
+    JWTAuthError,
+    is_dev_auth_bypass_enabled,
+)
 
 __all__ = [
     "SensitiveDataFilter",
@@ -69,4 +81,12 @@ __all__ = [
     "resolve_required_database_url",
     "scan_text_for_secrets",
     "scan_files_for_real_secrets",
+    "CORSConfigurationError",
+    "is_production_runtime",
+    "parse_cors_origins",
+    "get_allowed_cors_origins",
+    "AuthenticatedUser",
+    "ClerkJWTVerifier",
+    "JWTAuthError",
+    "is_dev_auth_bypass_enabled",
 ]

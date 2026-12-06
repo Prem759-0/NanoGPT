@@ -43,8 +43,20 @@ from webapp.main import app
 class TestStage23SandboxAndTraining(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from unittest.mock import patch
+        cls._auth_env_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        cls._auth_env_patch.start()
         cls.client = TestClient(app)
         cls.sandbox = SovereignCodeSandbox(timeout_seconds=10.0)
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "_auth_env_patch"):
+            cls._auth_env_patch.stop()
 
     def test_01_ast_security_blocks_network_modules(self):
         """Prohibited modules (socket, requests, urllib, http) must be blocked before execution."""

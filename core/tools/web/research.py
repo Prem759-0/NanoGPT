@@ -555,7 +555,18 @@ class MultiSourceResearcher:
                 region_hint=plan.region_hint,
                 mode=plan.mode,
                 preferred_source_types=plan.preferred_source_types,
+                cancel_check=cancel_check,
             )
+            if cancel_check and cancel_check():
+                return ResearchReport(
+                    question=question,
+                    status="CANCELLED",
+                    mode=plan.mode,
+                    reply_markdown="Search cancelled during query execution.",
+                    queries_run=plan.queries,
+                    full_web_search_configured=any_open_configured,
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                )
             all_search_outputs.append(sr)
             raw_results.extend(sr.results)
             for p in sr.providers_used:
@@ -623,14 +634,27 @@ class MultiSourceResearcher:
         q_terms = extract_query_terms(plan.original_question)
         fetched_details: Dict[str, Tuple[str, bool, str, str, List[str], List[str], Optional[str]]] = {}
         remaining_budget = max(4.0, self.total_budget_sec - (time.perf_counter() - t0))
+        cancelled = False
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers)
+        future_map = {pool.submit(self._fetch_single_result, res, q_terms): res for res in to_fetch}
+        pending = set(future_map.keys())
         completed_cnt = 0
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as pool:
-            future_map = {pool.submit(self._fetch_single_result, res, q_terms): res for res in to_fetch}
-            try:
-                for fut in concurrent.futures.as_completed(future_map, timeout=remaining_budget):
-                    if cancel_check and cancel_check():
-                        break
+        try:
+            deadline = t0 + self.total_budget_sec
+            while pending:
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    break
+                time_left = deadline - time.perf_counter()
+                if time_left <= 0:
+                    break
+                slice_wait = min(0.15, time_left)
+                done, pending = concurrent.futures.wait(
+                    pending,
+                    timeout=slice_wait,
+                    return_when=concurrent.futures.FIRST_COMPLETED,
+                )
+                for fut in done:
                     res_obj = future_map[fut]
                     try:
                         fetched_details[res_obj.canonical_url] = fut.result()
@@ -647,10 +671,12 @@ class MultiSourceResearcher:
                         urls_total=len(to_fetch),
                         urls_read=completed_cnt,
                     )
-            except concurrent.futures.TimeoutError:
-                pass
+        finally:
+            for pf in pending:
+                pf.cancel()
+            pool.shutdown(wait=not (cancelled or bool(pending)), cancel_futures=True)
 
-        if cancel_check and cancel_check():
+        if cancelled or (cancel_check and cancel_check()):
             return ResearchReport(
                 question=question,
                 status="CANCELLED",

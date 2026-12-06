@@ -6,10 +6,20 @@ import threading
 import logging
 from typing import Optional, List, Dict, Any, Callable
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
+
+from core.security.clerk_auth import (
+    AuthenticatedUser,
+    ClerkJWTVerifier,
+    JWTAuthError,
+    is_dev_auth_bypass_enabled,
+)
+from core.security.cors import get_allowed_cors_origins
+from core.security.secret_hygiene import redact_database_url
 
 from webapp.schemas import (
     ChatRequest, ChatResponse, HealthResponse, ModelInfoResponse,
@@ -90,101 +100,151 @@ def _find_session_research_context(history: List[Dict[str, Any]]) -> Optional[Di
     return None
 
 
+_VERIFIER_CACHE_LOCK = threading.Lock()
+_CACHED_VERIFIER_KEY: Optional[tuple] = None
+_CACHED_VERIFIER_INSTANCE: Optional[ClerkJWTVerifier] = None
+
+
+def _get_clerk_verifier() -> ClerkJWTVerifier:
+    """Returns a cached ClerkJWTVerifier keyed by the active environment configuration."""
+    global _CACHED_VERIFIER_KEY, _CACHED_VERIFIER_INSTANCE
+    cfg_key = (
+        os.environ.get("CLERK_JWT_PUBLIC_KEY", ""),
+        os.environ.get("CLERK_JWT_KEY", ""),
+        os.environ.get("CLERK_JWKS_JSON", ""),
+        os.environ.get("CLERK_JWKS_URL", ""),
+        os.environ.get("CLERK_ISSUER", ""),
+        os.environ.get("CLERK_AUDIENCE", ""),
+        os.environ.get("CLERK_AUTHORIZED_PARTIES", ""),
+    )
+    with _VERIFIER_CACHE_LOCK:
+        if _CACHED_VERIFIER_INSTANCE is None or _CACHED_VERIFIER_KEY != cfg_key:
+            try:
+                _CACHED_VERIFIER_INSTANCE = ClerkJWTVerifier.from_env(os.environ)
+            except JWTAuthError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+            _CACHED_VERIFIER_KEY = cfg_key
+        return _CACHED_VERIFIER_INSTANCE
+
+
+def require_authenticated_user(req: Request) -> AuthenticatedUser:
+    """
+    Fail-closed request authentication dependency:
+      - Verifies Bearer Clerk JWT signatures and claims server-side when Authorization header is sent.
+      - Never trusts caller-supplied user_id or X-User-Id as authentication proof.
+      - Permits unauthenticated requests ONLY when explicit development bypass is enabled
+        (`MOON_ENV=development` + `MOON_DEV_AUTH_BYPASS=true`), and never in production.
+    """
+    auth_header = (req.headers.get("authorization") or "").strip()
+    if auth_header:
+        scheme, _, token = auth_header.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Authorization header; expected 'Bearer <token>'.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        verifier = _get_clerk_verifier()
+        try:
+            return verifier.verify_token(token.strip())
+        except JWTAuthError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.detail,
+                headers={"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None,
+            )
+
+    if is_dev_auth_bypass_enabled(os.environ):
+        dev_uid = (req.headers.get("x-dev-user-id") or req.headers.get("x-user-id") or "").strip() or "dev_local_user"
+        return AuthenticatedUser(
+            user_id=dev_uid,
+            auth_method="dev_bypass",
+            is_jwt_verified=False,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required. Provide a valid Clerk Bearer token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _resolve_request_user_id(
+    auth_ctx: AuthenticatedUser,
+    req: Request,
+    *,
+    body_user_id: Optional[str] = None,
+    query_user_id: Optional[str] = None,
+) -> str:
+    """
+    Derives authoritative user_id strictly from verified server-side claims.
+    Rejects explicit caller-supplied spoofing attempts (`user_id` / `X-User-Id` mismatch) with 403.
+    """
+    if auth_ctx.is_jwt_verified:
+        header_uid = (req.headers.get("x-user-id") or "").strip() or None
+        body_uid = (body_user_id or "").strip() or None
+        q_uid = (query_user_id or "").strip() or None
+        for supplied in (header_uid, body_uid, q_uid):
+            if supplied is not None and supplied != auth_ctx.user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Identity spoofing rejected: caller-supplied user identity does not match verified token subject.",
+                )
+        return auth_ctx.user_id
+
+    # Explicit local development bypass mode only
+    header_uid = (req.headers.get("x-user-id") or req.headers.get("x-dev-user-id") or "").strip() or None
+    body_uid = (body_user_id or "").strip() or None
+    q_uid = (query_user_id or "").strip() or None
+    return body_uid or q_uid or header_uid or auth_ctx.user_id
+
+
+def _validate_session_ownership(session_id: Optional[str], user_id: str) -> Optional[Dict[str, Any]]:
+    """Verifies that an existing session belongs strictly to `user_id`."""
+    if not session_id:
+        return None
+    existing_sess = db.get_session(session_id)
+    if existing_sess and existing_sess.get("user_id") != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: session belongs to another user.",
+        )
+    return existing_sess
+
+
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup: check environment and status
-    model_service.refresh_status()
+async def lifespan(app_instance: FastAPI):
+    # Startup: verify environment and status cleanly
+    await asyncio.to_thread(model_service.get_health_snapshot)
     logger.info(f"NanoGPT Lab initialized. Model status: {model_service.get_status()}")
     yield
     # Shutdown
     logger.info("NanoGPT Lab shutting down.")
 
-app = FastAPI(
-    title="NanoGPT Lab API",
-    description="Local, API-Key-Free Language Model Exploration Lab built on nanoGPT",
-    version="1.0.0",
-    lifespan=lifespan
-)
 
-# Enable CORS for cloud deployment (e.g., Vercel frontend talking to cloud backend)
-from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+router = APIRouter()
 
 
-# Exception handler for untrained model requests
-@app.exception_handler(ModelNotTrainedException)
-async def handle_not_trained_exception(request: Request, exc: ModelNotTrainedException):
-    return JSONResponse(
-        status_code=status.HTTP_409_CONFLICT,
-        content={
-            "detail": str(exc),
-            "status": "NOT TRAINED",
-            "suggestion": "Run dataset preparation and training first to generate a checkpoint."
-        }
-    )
-
-# Clean validation error responses
-@app.exception_handler(RequestValidationError)
-async def handle_validation_error(request: Request, exc: RequestValidationError):
-    errors = exc.errors()
-    first_msg = errors[0].get("msg", "Invalid request body") if errors else "Validation error"
-    safe_errors = [
-        {
-            "loc": [str(item) for item in err.get("loc", [])],
-            "msg": str(err.get("msg", "")),
-            "type": str(err.get("type", ""))
-        }
-        for err in errors
-    ]
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={
-            "detail": first_msg,
-            "status": "VALIDATION_ERROR",
-            "errors": safe_errors
-        }
-    )
-
-
-@app.get("/api/health", response_model=HealthResponse)
+@router.get("/api/health", response_model=HealthResponse)
 async def health_check():
     """
-    Returns the server health, PyTorch status, and honest model checkpoint readiness.
+    Non-blocking server health check distinguishing HTTP liveness (`status='ok'`)
+    from sovereign neural readiness (`model_status`). Never performs synchronous
+    model loading or expensive SHA-256 verification on the async event loop.
     """
-    model_service.refresh_status()
-    ckpt = model_service.find_checkpoint(allow_fixture=True) or model_service.find_pilot_checkpoint(allow_fixture=True)
-    pilot_ckpt = model_service.find_pilot_checkpoint(allow_fixture=False)
-    scratch_ckpt = model_service.find_checkpoint(allow_fixture=False)
-    active_genuine = pilot_ckpt if model_service.active_model_name in ("moon-chat-pilot-v0", "moon-pilot", "pilot") else scratch_ckpt
+    snapshot = await asyncio.to_thread(model_service.get_health_snapshot)
+    return HealthResponse(**snapshot)
 
-    return HealthResponse(
-        status="ok",
-        model_status=model_service.get_status(),
-        checkpoint_exists=ckpt is not None,
-        model_loaded=model_service.model is not None and not getattr(model_service, "is_test_fixture", False),
-        device=model_service.device,
-        torch_available=model_service.torch_available,
-        torch_version=model_service.torch_version,
-        is_sovereign_ready=active_genuine is not None,
-        sovereign_checkpoint_path=active_genuine
-    )
-
-@app.get("/api/model-info", response_model=ModelInfoResponse)
+@router.get("/api/model-info", response_model=ModelInfoResponse)
 async def get_model_info():
     """
     Returns architecture details and configuration parameters of the active/target model.
     """
-    info = model_service.get_info()
+    info = await asyncio.to_thread(model_service.get_info)
     return ModelInfoResponse(**info)
 
-@app.get("/api/dataset/progress", response_model=DatasetProgressResponse)
-def get_dataset_progress():
+@router.get("/api/dataset/progress", response_model=DatasetProgressResponse)
+def get_dataset_progress(req: Request):
     """
     Strictly read-only endpoint returning live Moon AI verified dataset progress,
     split readiness, 13-category coverage, staging review queue counts, leakage &
@@ -194,7 +254,7 @@ def get_dataset_progress():
     """
     from datasets.chat.truth_audit import build_live_dataset_progress_payload
 
-    project_root = getattr(app.state, "dataset_progress_base_dir", None) or os.path.abspath(
+    project_root = getattr(req.app.state, "dataset_progress_base_dir", None) or os.path.abspath(
         os.path.join(os.path.dirname(__file__), "..")
     )
     try:
@@ -215,13 +275,16 @@ def get_dataset_progress():
             },
         )
 
-@app.get("/api/models")
+@router.get("/api/models")
 async def list_models():
     """Returns all models available locally in the lab."""
-    return model_service.get_available_models()
+    return await asyncio.to_thread(model_service.get_available_models)
 
-@app.post("/api/switch-model")
-def switch_model(request: SwitchModelRequest):
+@router.post("/api/switch-model")
+def switch_model(
+    request: SwitchModelRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Switches active model between available production engines.
     Blocks switching to unpromoted test fixtures or unready models in production.
@@ -251,6 +314,7 @@ def _execute_chat_turn(
     request: ChatRequest,
     req: Request,
     *,
+    verified_user_id: str,
     progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
     cancel_check: Optional[Callable[[], bool]] = None,
 ) -> ChatResponse:
@@ -265,15 +329,10 @@ def _execute_chat_turn(
             detail="Production inference blocked: Active model is an unpromoted CI test fixture."
         )
 
-    user_id = request.user_id or req.headers.get("x-user-id") or "guest"
+    user_id = verified_user_id
     session_id = request.session_id
     if session_id:
-        existing_sess = db.get_session(session_id)
-        if existing_sess and existing_sess.get("user_id") and existing_sess.get("user_id") != user_id:
-            session_id = db.create_session(
-                title=request.message[:28] + ("..." if len(request.message) > 28 else ""),
-                user_id=user_id
-            )
+        _validate_session_ownership(session_id, user_id)
     else:
         session_id = db.create_session(
             title=request.message[:28] + ("..." if len(request.message) > 28 else ""),
@@ -644,6 +703,24 @@ def _execute_chat_turn(
             on_progress=progress_cb,
             cancel_check=cancel_check,
         )
+        if report.status == "CANCELLED":
+            return ChatResponse(
+                reply=report.reply_markdown,
+                model_name="Moon Web Research — Cancelled",
+                prompt_length=len(clean_msg),
+                tokens_generated=0,
+                device="Local SSRF-Safe Research Engine",
+                session_id=session_id,
+                engine_type="web_retrieval",
+                model_id="moon-web",
+                model_status="READY",
+                is_neural_generation=False,
+                is_deterministic_utility=False,
+                is_web_retrieval=True,
+                checkpoint_verified=False,
+                provenance_status="WEB_RESEARCH_CANCELLED",
+                sources=[],
+            )
         ok_sources = report.verified_urls() if report.status == "OK" else []
         db.add_message(session_id, "assistant", report.reply_markdown, meta={
             "feature": "web_research",
@@ -966,7 +1043,7 @@ def _execute_chat_turn(
     memory_intent = learning_service.detect_memory_intent(clean_msg)
     if memory_intent:
         fact, category = memory_intent
-        learning_service.store_memory(fact, category, session_id=session_id)
+        learning_service.store_memory(fact, category, session_id=session_id, user_id=user_id)
         reply = (
             f"🧠 **Learned & Saved to Long-Term Memory!**\n\n"
             f"I have recorded this into my persistent knowledge bank:\n"
@@ -1104,52 +1181,72 @@ def _execute_chat_turn(
         )
 
 
-@app.post("/api/chat", response_model=ChatResponse)
-def chat(request: ChatRequest, req: Request):
+@router.post("/api/chat", response_model=ChatResponse)
+def chat(
+    request: ChatRequest,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """Unified Moon Chat endpoint supporting local sovereign tools and automatic web search."""
-    return _execute_chat_turn(request, req)
+    uid = _resolve_request_user_id(auth_ctx, req, body_user_id=request.user_id)
+    _validate_session_ownership(request.session_id, uid)
+    return _execute_chat_turn(request, req, verified_user_id=uid)
 
 
-@app.post("/api/chat/stream")
-async def chat_stream(request: ChatRequest, req: Request):
+@router.post("/api/chat/stream")
+async def chat_stream(
+    request: ChatRequest,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     POST-based SSE endpoint streaming genuine backend progress events
     (`understanding`, `searching`, `reading`, `comparing`, `synthesizing`, `result`)
-    with client-disconnect cancellation support.
+    with authenticated ownership enforcement and responsive client-disconnect cancellation.
     """
+    uid = _resolve_request_user_id(auth_ctx, req, body_user_id=request.user_id)
+    _validate_session_ownership(request.session_id, uid)
+
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
     cancel_event = threading.Event()
     sentinel = object()
 
+    def _safe_push(item: Any) -> None:
+        try:
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(queue.put_nowait, item)
+        except RuntimeError:
+            pass
+
     def _emit(evt: Dict[str, Any]) -> None:
         if not cancel_event.is_set():
-            loop.call_soon_threadsafe(queue.put_nowait, ("progress", evt))
+            _safe_push(("progress", evt))
 
     def _worker() -> None:
         try:
             chat_resp = _execute_chat_turn(
                 request,
                 req,
+                verified_user_id=uid,
                 progress_cb=_emit,
                 cancel_check=cancel_event.is_set,
             )
-            loop.call_soon_threadsafe(
-                queue.put_nowait,
-                ("result", {"type": "result", "data": chat_resp.model_dump()}),
-            )
+            if not cancel_event.is_set():
+                _safe_push(("result", {"type": "result", "data": chat_resp.model_dump()}))
         except HTTPException as exc:
-            loop.call_soon_threadsafe(
-                queue.put_nowait,
-                ("error", {"type": "error", "status_code": exc.status_code, "detail": exc.detail}),
-            )
+            if not cancel_event.is_set():
+                _safe_push(
+                    ("error", {"type": "error", "status_code": exc.status_code, "detail": redact_database_url(str(exc.detail)) if "postgres" in str(exc.detail).lower() else exc.detail}),
+                )
         except Exception as exc:
-            loop.call_soon_threadsafe(
-                queue.put_nowait,
-                ("error", {"type": "error", "status_code": 500, "detail": str(exc)}),
-            )
+            logger.error("Chat stream worker error: %s", redact_database_url(str(exc)))
+            if not cancel_event.is_set():
+                _safe_push(
+                    ("error", {"type": "error", "status_code": 500, "detail": "Chat stream execution failed safely."}),
+                )
         finally:
-            loop.call_soon_threadsafe(queue.put_nowait, (sentinel, None))
+            _safe_push((sentinel, None))
 
     threading.Thread(target=_worker, daemon=True).start()
 
@@ -1160,7 +1257,7 @@ async def chat_stream(request: ChatRequest, req: Request):
                     cancel_event.set()
                     break
                 try:
-                    ev_type, payload = await asyncio.wait_for(queue.get(), timeout=0.4)
+                    ev_type, payload = await asyncio.wait_for(queue.get(), timeout=0.1)
                 except asyncio.TimeoutError:
                     continue
                 if ev_type is sentinel:
@@ -1180,37 +1277,61 @@ async def chat_stream(request: ChatRequest, req: Request):
         },
     )
 
-@app.get("/api/sessions")
-def list_sessions(user_id: Optional[str] = None, req: Request = None):
-    """Returns stored chat sessions for the active user."""
-    uid = user_id or (req.headers.get("x-user-id") if req else None)
+@router.get("/api/sessions")
+def list_sessions(
+    user_id: Optional[str] = None,
+    req: Request = None,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Returns stored chat sessions strictly for the authenticated user."""
+    uid = _resolve_request_user_id(auth_ctx, req, query_user_id=user_id)
     return db.list_sessions(user_id=uid)
 
-@app.post("/api/sessions")
-def create_session(request: CreateSessionRequest):
-    """Creates a new conversation session for the user."""
-    uid = request.user_id or "guest"
+@router.post("/api/sessions")
+def create_session(
+    request: CreateSessionRequest,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Creates a new conversation session owned by the authenticated user."""
+    uid = _resolve_request_user_id(auth_ctx, req, body_user_id=request.user_id)
     s_id = db.create_session(title=request.title or "New Chat", user_id=uid)
     return {"session_id": s_id, "title": request.title, "user_id": uid}
 
-@app.get("/api/sessions/{session_id}")
-async def get_session(session_id: str):
-    """Returns conversation history for a specific session."""
-    sess = db.get_session(session_id)
+@router.get("/api/sessions/{session_id}")
+async def get_session(
+    session_id: str,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Returns conversation history for a session owned by the authenticated user."""
+    uid = _resolve_request_user_id(auth_ctx, req)
+    sess = _validate_session_ownership(session_id, uid)
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     messages = db.get_session_messages(session_id, limit=100)
     return {"session": sess, "messages": messages}
 
-@app.delete("/api/sessions/{session_id}")
-async def delete_session(session_id: str):
-    """Deletes a chat session and its history."""
+@router.delete("/api/sessions/{session_id}")
+async def delete_session(
+    session_id: str,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Deletes a chat session only after verifying authenticated ownership."""
+    uid = _resolve_request_user_id(auth_ctx, req)
+    sess = _validate_session_ownership(session_id, uid)
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found")
     db.delete_session(session_id)
     return {"status": "deleted", "session_id": session_id}
 
 
-@app.post("/api/generate-image", response_model=ImageGenResponse)
-async def generate_image_endpoint(request: ImageGenRequest):
+@router.post("/api/generate-image", response_model=ImageGenResponse)
+async def generate_image_endpoint(
+    request: ImageGenRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Generates procedural vector/raster graphics locally from user prompt (deterministic procedural utility).
     """
@@ -1224,8 +1345,11 @@ async def generate_image_endpoint(request: ImageGenRequest):
             detail=f"Image generation failed: {str(e)}"
         )
 
-@app.post("/api/generate-video", response_model=VideoGenResponse)
-async def generate_video_endpoint(request: VideoGenRequest):
+@router.post("/api/generate-video", response_model=VideoGenResponse)
+async def generate_video_endpoint(
+    request: VideoGenRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Generates dynamic procedural video clips (.mp4) locally using procedural rendering (deterministic procedural utility).
     """
@@ -1243,16 +1367,22 @@ async def generate_video_endpoint(request: VideoGenRequest):
             detail=f"Video generation failed: {str(e)}"
         )
 
-@app.post("/api/run-code", response_model=CodeRunResponse)
-async def run_code_endpoint(request: CodeRunRequest):
+@router.post("/api/run-code", response_model=CodeRunResponse)
+async def run_code_endpoint(
+    request: CodeRunRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Executes Python code in an isolated local subprocess with strict timeout (Code Interpreter).
     """
     res = code_service.execute_code(request.code)
     return CodeRunResponse(**res)
 
-@app.post("/api/sandbox/execute", response_model=SandboxExecuteResponse)
-async def sandbox_execute_endpoint(request: SandboxExecuteRequest):
+@router.post("/api/sandbox/execute", response_model=SandboxExecuteResponse)
+async def sandbox_execute_endpoint(
+    request: SandboxExecuteRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Sovereign isolated Python code execution sandbox.
     Audits code AST, blocks dangerous syscalls/network calls, executes with timeout, and captures artifacts.
@@ -1264,30 +1394,51 @@ async def sandbox_execute_endpoint(request: SandboxExecuteRequest):
 # Self-Learning & Long-Term Memory API Endpoints
 # =========================================================================
 
-@app.get("/api/memories")
-async def list_memories_endpoint():
-    """Returns all stored long-term memories."""
-    memories = db.list_memories()
+@router.get("/api/memories")
+async def list_memories_endpoint(
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Returns long-term memories scoped strictly to the authenticated user."""
+    uid = _resolve_request_user_id(auth_ctx, req)
+    memories = db.list_memories(user_id=uid)
     return {"memories": memories, "total": len(memories)}
 
-@app.post("/api/memories")
-async def add_memory_endpoint(request: AddMemoryRequest):
-    """Manually adds a memory or fact."""
-    res = learning_service.store_memory(request.fact, request.category or "general")
+@router.post("/api/memories")
+async def add_memory_endpoint(
+    request: AddMemoryRequest,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Manually adds a memory or fact scoped strictly to the authenticated user."""
+    uid = _resolve_request_user_id(auth_ctx, req)
+    res = learning_service.store_memory(request.fact, request.category or "general", user_id=uid)
     return res
 
-@app.delete("/api/memories/{memory_id}")
-async def delete_memory_endpoint(memory_id: int):
-    """Deletes a learned memory by ID."""
+@router.delete("/api/memories/{memory_id}")
+async def delete_memory_endpoint(
+    memory_id: int,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
+    """Deletes a learned memory by ID after verifying user ownership."""
+    uid = _resolve_request_user_id(auth_ctx, req)
+    mem = db.get_memory(memory_id)
+    if not mem:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    if mem.get("user_id") != uid:
+        raise HTTPException(status_code=403, detail="Access denied: memory belongs to another user.")
     deleted = db.delete_memory(memory_id)
     return {"success": deleted, "deleted_id": memory_id}
 
-@app.get("/api/learning-stats")
-async def get_learning_stats_endpoint():
+@router.get("/api/learning-stats")
+async def get_learning_stats_endpoint(
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """Returns real-time learning statistics (memories and collected chat training pairs)."""
     return learning_service.get_learning_stats()
 
-@app.post("/api/self-train")
+@router.post("/api/self-train")
 async def self_train_endpoint(request: SelfTrainRequest):
     """
     Self-training is permanently disabled under Moon AI learning governance policy.
@@ -1299,8 +1450,11 @@ async def self_train_endpoint(request: SelfTrainRequest):
     )
 
 # --- Sovereign Document Intelligence & Multimodal Dispatch Routes ---
-@app.post("/api/document/generate", response_model=DocumentGenResponse)
-def generate_document_endpoint(request: DocumentGenRequest):
+@router.post("/api/document/generate", response_model=DocumentGenResponse)
+def generate_document_endpoint(
+    request: DocumentGenRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Generates sovereign PDF, DOCX, XLSX, or PPTX documents locally with zero third-party APIs.
     """
@@ -1344,8 +1498,11 @@ def generate_document_endpoint(request: DocumentGenRequest):
         size_bytes=os.path.getsize(out_path)
     )
 
-@app.post("/api/document/parse", response_model=DocumentParseResponse)
-def parse_document_endpoint(request: DocumentParseRequest):
+@router.post("/api/document/parse", response_model=DocumentParseResponse)
+def parse_document_endpoint(
+    request: DocumentParseRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Parses and extracts structured text and tables from local documents (.pdf, .docx, .xlsx, .csv, .json, .txt, .md).
     """
@@ -1363,14 +1520,19 @@ def parse_document_endpoint(request: DocumentParseRequest):
         metadata=parsed.get("metadata", {})
     )
 
-@app.post("/api/multimodal/dispatch", response_model=MultimodalDispatchResponse)
-def multimodal_dispatch_endpoint(request: MultimodalDispatchRequest):
+@router.post("/api/multimodal/dispatch", response_model=MultimodalDispatchResponse)
+def multimodal_dispatch_endpoint(
+    request: MultimodalDispatchRequest,
+    req: Request,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Unified Moon Core dispatch endpoint routing instructions to specialist engines.
     """
+    uid = _resolve_request_user_id(auth_ctx, req, body_user_id=request.user_id)
     res = multimodal_coordinator.dispatch(
         prompt=request.prompt,
-        user_id=request.user_id or "guest",
+        user_id=uid,
         extra_args=request.extra_args
     )
     return MultimodalDispatchResponse(
@@ -1383,8 +1545,11 @@ def multimodal_dispatch_endpoint(request: MultimodalDispatchRequest):
 
 
 # --- Phase 2.9.1 Moon Web URL & YouTube Reader Endpoints ---
-@app.post("/api/web/read-url", response_model=WebReadResponse)
-def read_web_url_endpoint(request: WebReadRequest):
+@router.post("/api/web/read-url", response_model=WebReadResponse)
+def read_web_url_endpoint(
+    request: WebReadRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Retrieves and extracts readable content from a public HTTP/HTTPS URL using
     Moon's Anti-SSRF IP-pinned HTTP client, treats text strictly as untrusted data,
@@ -1420,8 +1585,11 @@ def read_web_url_endpoint(request: WebReadRequest):
     )
 
 
-@app.post("/api/web/read-youtube", response_model=YouTubeReadResponse)
-def read_youtube_endpoint(request: YouTubeReadRequest):
+@router.post("/api/web/read-youtube", response_model=YouTubeReadResponse)
+def read_youtube_endpoint(
+    request: YouTubeReadRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """
     Retrieves metadata and timestamped captions/transcripts from a public YouTube
     video URL without downloading video media files, preserving languages/timestamps
@@ -1464,14 +1632,17 @@ def read_youtube_endpoint(request: YouTubeReadRequest):
     )
 
 
-@app.get("/api/web/providers")
+@router.get("/api/web/providers")
 def get_web_providers_endpoint():
     """Returns non-secret configuration status for backend web search & public feed providers."""
     return multi_researcher.search_engine.get_provider_status()
 
 
-@app.post("/api/web/search")
-def search_web_endpoint(request: WebSearchRequest):
+@router.post("/api/web/search")
+def search_web_endpoint(
+    request: WebSearchRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """Executes non-generative web search across configured providers without fabricating missing results."""
     res = multi_researcher.search_engine.search(
         request.query,
@@ -1492,8 +1663,11 @@ def search_web_endpoint(request: WebSearchRequest):
     }
 
 
-@app.post("/api/web/read-reddit", response_model=RedditReadResponse)
-def read_reddit_endpoint(request: RedditReadRequest):
+@router.post("/api/web/read-reddit", response_model=RedditReadResponse)
+def read_reddit_endpoint(
+    request: RedditReadRequest,
+    auth_ctx: AuthenticatedUser = Depends(require_authenticated_user),
+):
     """Reads public Reddit JSON threads cleanly, labeling discussions as unverified community opinions."""
     res = reddit_reader.read_url(request.url)
     answer = answer_from_reddit_result(res, question=request.question)
@@ -1527,18 +1701,11 @@ def read_reddit_endpoint(request: RedditReadRequest):
     )
 
 
-# Mount React dist and static files
 react_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
 react_assets_dir = os.path.join(react_dist_dir, "assets")
 
-if os.path.isdir(react_assets_dir):
-    app.mount("/assets", StaticFiles(directory=react_assets_dir), name="react-assets")
 
-if os.path.isdir(static_dir):
-    app.mount("/static", StaticFiles(directory=static_dir), name="static")
-
-
-@app.get("/")
+@router.get("/")
 async def serve_index():
     react_index = os.path.join(react_dist_dir, "index.html")
     if os.path.isfile(react_index):
@@ -1547,3 +1714,75 @@ async def serve_index():
     if os.path.isfile(index_file):
         return FileResponse(index_file)
     return {"message": "Claude / NanoGPT Lab backend is running."}
+
+
+def create_app(*, cors_origins: Optional[List[str]] = None) -> FastAPI:
+    """Builds the hardened Moon AI FastAPI application with strict non-wildcard CORS and router bindings."""
+    allowed_origins = cors_origins if cors_origins is not None else get_allowed_cors_origins()
+    app_instance = FastAPI(
+        title="NanoGPT Lab API",
+        description="Local, API-Key-Free Language Model Exploration Lab built on nanoGPT",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+
+    app_instance.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Requested-With",
+            "X-Custom-Gpu-Url",
+            "ngrok-skip-browser-warning",
+            "X-User-Id",
+            "X-Dev-User-Id",
+        ],
+    )
+
+    @app_instance.exception_handler(ModelNotTrainedException)
+    async def handle_not_trained_exception(request: Request, exc: ModelNotTrainedException):
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={
+                "detail": str(exc),
+                "status": "NOT TRAINED",
+                "suggestion": "Run dataset preparation and training first to generate a checkpoint."
+            }
+        )
+
+    @app_instance.exception_handler(RequestValidationError)
+    async def handle_validation_error(request: Request, exc: RequestValidationError):
+        errors = exc.errors()
+        first_msg = errors[0].get("msg", "Invalid request body") if errors else "Validation error"
+        safe_errors = [
+            {
+                "loc": [str(item) for item in err.get("loc", [])],
+                "msg": str(err.get("msg", "")),
+                "type": str(err.get("type", ""))
+            }
+            for err in errors
+        ]
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={
+                "detail": first_msg,
+                "status": "VALIDATION_ERROR",
+                "errors": safe_errors
+            }
+        )
+
+    app_instance.include_router(router)
+
+    if os.path.isdir(react_assets_dir):
+        app_instance.mount("/assets", StaticFiles(directory=react_assets_dir), name="react-assets")
+
+    if os.path.isdir(static_dir):
+        app_instance.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+    return app_instance
+
+
+app = create_app()

@@ -405,6 +405,9 @@ class ModelService:
         import threading
         self._load_lock = threading.Lock()
         self._infer_lock = threading.Lock()
+        self._status_cache_lock = threading.RLock()
+        self._cached_health_fingerprint = None
+        self._cached_health_snapshot: Optional[Dict[str, Any]] = None
         
         # Moon AI Sovereign Rule: Default model is strictly moon-chat-pilot-v0
         # Third-party pretrained models (Qwen, LLaMA, GPT-2) must never become Moon's default brain
@@ -603,10 +606,115 @@ class ModelService:
         return "MODEL_NOT_READY"
 
     def refresh_status(self):
-        """Re-evaluates the environment state."""
+        """Re-evaluates the environment state and invalidates cached health snapshots."""
         self._check_torch()
         if not self.torch_available:
             self.error_message = "PyTorch not available in environment."
+        with self._status_cache_lock:
+            self._cached_health_fingerprint = None
+            self._cached_health_snapshot = None
+
+    def _build_health_fingerprint(self) -> Tuple[Any, ...]:
+        """Fast stat-only fingerprint across fixed checkpoint locations (microseconds, zero torch.load)."""
+        candidates: List[str] = [
+            os.path.join(self.base_dir, "models", "checkpoints", "chat", "moon_chat_pilot_v0.pt"),
+            os.path.join(self.base_dir, "models", "checkpoints", "chat", "moon_chat_phase_2_4_t4_pilot_v0.pt"),
+            os.path.join(self.base_dir, "models", "checkpoints", "chat", "moon_chat_phase_2_4_t4_pilot_best.pt"),
+        ]
+        if getattr(self, "preferred_checkpoint", None):
+            candidates.append(str(self.preferred_checkpoint))
+        env_ckpt = os.environ.get("NANOGPT_CHECKPOINT_PATH")
+        if env_ckpt:
+            candidates.append(env_ckpt)
+        env_dir = os.environ.get("NANOGPT_CHECKPOINT_DIR")
+        if env_dir:
+            candidates.append(os.path.join(env_dir, "ckpt.pt"))
+        for rel_dir in getattr(self, "ALLOWED_CHECKPOINT_DIRS", ()):
+            candidates.append(os.path.join(self.base_dir, rel_dir, "ckpt.pt"))
+
+        stat_sig = []
+        for cand in candidates:
+            try:
+                st = os.stat(cand)
+                stat_sig.append((cand, st.st_mtime_ns, st.st_size))
+            except OSError:
+                stat_sig.append((cand, None, None))
+
+        return (
+            self.active_model_name,
+            getattr(self, "preferred_checkpoint", None),
+            env_ckpt,
+            env_dir,
+            self.model is not None,
+            getattr(self, "is_test_fixture", False),
+            self.current_checkpoint_path,
+            self.torch_available,
+            self.device,
+            self.error_message,
+            tuple(stat_sig),
+        )
+
+    def get_health_snapshot(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Returns server & model readiness metadata using a stat-fingerprinted cache so
+        `/api/health` never performs repeated synchronous `torch.load` or SHA-256 passes.
+        """
+        fp = self._build_health_fingerprint()
+        with self._status_cache_lock:
+            if (
+                not force_refresh
+                and self._cached_health_snapshot is not None
+                and self._cached_health_fingerprint == fp
+            ):
+                return dict(self._cached_health_snapshot)
+
+        pilot_genuine = self.find_pilot_checkpoint(allow_fixture=False)
+        scratch_genuine = self.find_checkpoint(allow_fixture=False)
+        pilot_any = pilot_genuine or self.find_pilot_checkpoint(allow_fixture=True)
+        scratch_any = scratch_genuine or self.find_checkpoint(allow_fixture=True)
+        ckpt_any = scratch_any or pilot_any
+
+        if self.active_model_name in ("moon-chat-pilot-v0", "moon-pilot", "pilot"):
+            active_genuine = pilot_genuine
+            if self.model is not None and not getattr(self, "is_test_fixture", False) and self.is_verified_genuine_checkpoint(self.current_checkpoint_path or ""):
+                model_status = "READY"
+            elif pilot_genuine is not None:
+                model_status = "READY (ON DEMAND)"
+            else:
+                model_status = "MODEL_NOT_READY"
+        elif self.active_model_name == "scratch":
+            active_genuine = scratch_genuine
+            if self.model is not None and not getattr(self, "is_test_fixture", False) and self.is_verified_genuine_checkpoint(self.current_checkpoint_path or ""):
+                model_status = "READY"
+            elif scratch_genuine is not None:
+                model_status = "READY (ON DEMAND)"
+            else:
+                model_status = "MODEL_NOT_READY"
+        elif self.active_model_name in ("qwen-2.5-coder-7b", "llama-3.2", "gpt2"):
+            active_genuine = None
+            model_status = "BLOCKED_EXTERNAL_PRETRAINED"
+        elif self.error_message:
+            active_genuine = None
+            model_status = "ERROR"
+        else:
+            active_genuine = None
+            model_status = "MODEL_NOT_READY"
+
+        snapshot = {
+            "status": "ok",
+            "model_status": model_status,
+            "checkpoint_exists": ckpt_any is not None,
+            "model_loaded": self.model is not None and not getattr(self, "is_test_fixture", False),
+            "device": self.device,
+            "torch_available": self.torch_available,
+            "torch_version": self.torch_version,
+            "is_sovereign_ready": active_genuine is not None,
+            "sovereign_checkpoint_path": active_genuine,
+        }
+        with self._status_cache_lock:
+            self._cached_health_fingerprint = fp
+            self._cached_health_snapshot = dict(snapshot)
+        return dict(snapshot)
 
     def get_available_models(self) -> List[Dict[str, Any]]:
         """Returns list of models with strict sovereign ownership classification."""

@@ -550,6 +550,25 @@ class Database:
                     )
                 return [dict(row) for row in cursor.fetchall()]
 
+    def get_memory(self, memory_id: int) -> Optional[Dict[str, Any]]:
+        if self.is_postgres:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT id, user_id, fact, category, source_session_id, created_at FROM memories WHERE id = %s",
+                        (memory_id,),
+                    )
+                    row = cur.fetchone()
+                    return dict(row) if row else None
+        else:
+            with self._get_connection() as conn:
+                cursor = conn.execute(
+                    "SELECT id, user_id, fact, category, source_session_id, created_at FROM memories WHERE id = ?",
+                    (memory_id,),
+                )
+                row = cursor.fetchone()
+                return dict(row) if row else None
+
     def delete_memory(self, memory_id: int) -> bool:
         if self.is_postgres:
             with self._get_connection() as conn:

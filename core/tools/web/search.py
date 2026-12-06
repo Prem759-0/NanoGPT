@@ -6,6 +6,7 @@ claiming full-web search works when no open-web search provider is configured.
 """
 from __future__ import annotations
 
+import concurrent.futures
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -60,6 +61,24 @@ class WebSearchEngine:
         self.allow_curated_fallback = bool(allow_curated_fallback)
         self.socket_resolver = socket_resolver
 
+    def _run_cancellable(self, fn, cancel_check):
+        """Executes a synchronous search call with responsive cancel polling & non-blocking cleanup."""
+        if cancel_check is None:
+            return fn()
+        if cancel_check():
+            return None
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        fut = pool.submit(fn)
+        try:
+            while True:
+                if cancel_check():
+                    return None
+                done, _ = concurrent.futures.wait({fut}, timeout=0.15)
+                if done:
+                    return fut.result()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
     def get_provider_status(self) -> Dict[str, Any]:
         """Returns non-secret provider availability metadata for API & UI diagnostics."""
         open_statuses = [p.status_summary() for p in self.open_web_providers]
@@ -90,6 +109,7 @@ class WebSearchEngine:
         mode: str = "general_search",
         preferred_source_types: Optional[Sequence[str]] = None,
         validate_urls: bool = True,
+        cancel_check=None,
     ) -> UnifiedSearchResult:
         configured_open = [p for p in self.open_web_providers if p.is_configured()]
         full_web_ready = len(configured_open) > 0
@@ -102,13 +122,26 @@ class WebSearchEngine:
 
         # 1. Exact software release / registry enrichment whenever mode matches or official registries apply
         if mode == "tech_version" and self.registry_provider and self.registry_provider.is_configured():
-            reg_res: ProviderSearchResponse = self.registry_provider.search(
-                query,
-                max_results=max_results,
-                freshness=freshness,
-                region_hint=region_hint,
-                mode=mode,
+            reg_res = self._run_cancellable(
+                lambda: self.registry_provider.search(
+                    query,
+                    max_results=max_results,
+                    freshness=freshness,
+                    region_hint=region_hint,
+                    mode=mode,
+                ),
+                cancel_check,
             )
+            if reg_res is None:
+                return UnifiedSearchResult(
+                    query=query,
+                    status="NO_RESULTS",
+                    results=[],
+                    providers_used=providers_used,
+                    provider_errors=provider_errors,
+                    full_web_search_configured=full_web_ready,
+                    warnings=["Search cancelled by client."],
+                )
             if reg_res.is_ok:
                 collected.extend(reg_res.results)
                 providers_used.append(self.registry_provider.name)
@@ -116,13 +149,20 @@ class WebSearchEngine:
         # 2. Primary configured open-web search providers (with automatic failover)
         open_web_succeeded = False
         for provider in configured_open:
-            p_res = provider.search(
-                query,
-                max_results=max_results,
-                freshness=freshness,
-                region_hint=region_hint,
-                mode=mode,
+            if cancel_check and cancel_check():
+                break
+            p_res = self._run_cancellable(
+                lambda prov=provider: prov.search(
+                    query,
+                    max_results=max_results,
+                    freshness=freshness,
+                    region_hint=region_hint,
+                    mode=mode,
+                ),
+                cancel_check,
             )
+            if p_res is None:
+                break
             if p_res.is_ok:
                 collected.extend(p_res.results)
                 if provider.name not in providers_used:
@@ -134,8 +174,30 @@ class WebSearchEngine:
             else:
                 provider_errors.append(f"{provider.name}: {p_res.status}")
 
+        if cancel_check and cancel_check():
+            return UnifiedSearchResult(
+                query=query,
+                status="NO_RESULTS",
+                results=[],
+                providers_used=providers_used,
+                provider_errors=provider_errors,
+                full_web_search_configured=full_web_ready,
+                warnings=["Search cancelled by client."],
+            )
+
         # 3. Compliant zero-key curated public feeds / registries when configured open-web wasn't present or failed
         if (not open_web_succeeded or mode in ("news", "research_deep")) and self.allow_curated_fallback:
+            if cancel_check and cancel_check():
+                return UnifiedSearchResult(
+                    query=query,
+                    status="NO_RESULTS",
+                    results=[],
+                    providers_used=providers_used,
+                    provider_errors=provider_errors,
+                    full_web_search_configured=full_web_ready,
+                    used_curated_scope_only=True,
+                    warnings=["Search cancelled by client."],
+                )
             if self.registry_provider and self.registry_provider.is_configured() and self.registry_provider.name not in providers_used:
                 reg_res = self.registry_provider.search(
                     query, max_results=max_results, freshness=freshness, region_hint=region_hint, mode=mode
@@ -146,9 +208,14 @@ class WebSearchEngine:
 
             if self.curated_news_provider and self.curated_news_provider.is_configured():
                 if mode in ("news", "research_deep", "product_comparison", "general_search"):
-                    rss_res = self.curated_news_provider.search(
-                        query, max_results=max_results, freshness=freshness, region_hint=region_hint, mode=mode
-                    )
+                    if isinstance(self.curated_news_provider, CuratedNewsRSSProvider):
+                        rss_res = self.curated_news_provider.search(
+                            query, max_results=max_results, freshness=freshness, region_hint=region_hint, mode=mode, cancel_check=cancel_check
+                        )
+                    else:
+                        rss_res = self.curated_news_provider.search(
+                            query, max_results=max_results, freshness=freshness, region_hint=region_hint, mode=mode
+                        )
                     if rss_res.is_ok:
                         collected.extend(rss_res.results)
                         providers_used.append(self.curated_news_provider.name)

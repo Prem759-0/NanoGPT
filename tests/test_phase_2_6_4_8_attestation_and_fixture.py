@@ -53,6 +53,13 @@ class TestPhase2648AttestationAndFixture(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from unittest.mock import patch
+        cls._auth_env_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        cls._auth_env_patch.start()
         ensure_pilot_checkpoint_fixture()
         import webapp.database
         try:
@@ -60,6 +67,11 @@ class TestPhase2648AttestationAndFixture(unittest.TestCase):
         except Exception:
             pass
         cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "_auth_env_patch"):
+            cls._auth_env_patch.stop()
 
     def test_01_fixture_loading_omitted_parameter_fails_closed(self):
         """ModelService.load_model() must default to allow_fixture=False and reject fixtures."""

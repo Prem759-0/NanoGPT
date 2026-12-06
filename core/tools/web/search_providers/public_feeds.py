@@ -227,9 +227,12 @@ class CuratedNewsRSSProvider(SearchProvider):
         freshness: Optional[str] = None,
         region_hint: Optional[str] = None,
         mode: str = "general_search",
+        cancel_check=None,
     ) -> ProviderSearchResponse:
         if not self.is_configured():
             return ProviderSearchResponse(provider_name=self.name, query=query, status="NOT_CONFIGURED", provider_scope=self.provider_scope)
+        if cancel_check and cancel_check():
+            return ProviderSearchResponse(provider_name=self.name, query=query, status="NO_RESULTS", provider_scope=self.provider_scope)
 
         now_iso = datetime.now(timezone.utc).isoformat()
         feeds = self._select_feeds(query, region_hint, mode)
@@ -238,31 +241,52 @@ class CuratedNewsRSSProvider(SearchProvider):
         is_broad_news = mode == "news" and len(q_terms) == 0
 
         results: List[SearchResult] = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            futures = {
-                executor.submit(
-                    self.client.get,
-                    url,
-                    custom_headers={"User-Agent": RESEARCH_USER_AGENT, "Accept": "application/rss+xml, application/xml, text/xml"},
-                ): (fid, pub, cat)
-                for fid, url, pub, cat in feeds
-            }
-            for fut in concurrent.futures.as_completed(futures, timeout=14.0):
-                fid, pub, cat = futures[fut]
-                try:
-                    f_res = fut.result()
-                except Exception:
-                    continue
-                if f_res.is_success:
-                    parsed_feed_items = _parse_rss_or_atom(
-                        f_res.content_text,
-                        publisher=pub,
-                        category=cat,
-                        now_iso=now_iso,
-                        socket_resolver=self.client.socket_resolver,
-                    )
-                    # Keep bounded diverse slice per feed so fastest HTTP response never starves others
-                    results.extend(parsed_feed_items[:8])
+        cancelled = False
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+        futures = {
+            executor.submit(
+                self.client.get,
+                url,
+                custom_headers={"User-Agent": RESEARCH_USER_AGENT, "Accept": "application/rss+xml, application/xml, text/xml"},
+            ): (fid, pub, cat)
+            for fid, url, pub, cat in feeds
+        }
+        pending = set(futures.keys())
+        try:
+            import time as _time
+            deadline = _time.perf_counter() + 14.0
+            while pending:
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    break
+                left = deadline - _time.perf_counter()
+                if left <= 0:
+                    break
+                done, pending = concurrent.futures.wait(
+                    pending,
+                    timeout=min(0.15, left),
+                    return_when=concurrent.futures.FIRST_COMPLETED,
+                )
+                for fut in done:
+                    fid, pub, cat = futures[fut]
+                    try:
+                        f_res = fut.result()
+                    except Exception:
+                        continue
+                    if f_res.is_success:
+                        parsed_feed_items = _parse_rss_or_atom(
+                            f_res.content_text,
+                            publisher=pub,
+                            category=cat,
+                            now_iso=now_iso,
+                            socket_resolver=self.client.socket_resolver,
+                        )
+                        # Keep bounded diverse slice per feed so fastest HTTP response never starves others
+                        results.extend(parsed_feed_items[:8])
+        finally:
+            for pf in pending:
+                pf.cancel()
+            executor.shutdown(wait=not (cancelled or bool(pending)), cancel_futures=True)
 
         if any(w in low for w in ("ai", "tech", "software", "framework", "react", "next", "python", "openai", "anthropic", "google", "nvidia", "model", "benchmark")):
             results.extend(self._fetch_hn_algolia(query, now_iso))

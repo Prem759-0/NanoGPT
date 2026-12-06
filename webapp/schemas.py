@@ -29,8 +29,8 @@ class ChatRequest(BaseModel):
         description="Optional session ID for conversation memory"
     )
     user_id: Optional[str] = Field(
-        default="guest",
-        description="User identity or Clerk user ID for isolated private storage"
+        default=None,
+        description="Optional user identity checked against verified server-side JWT subject"
     )
 
     @field_validator("message")
@@ -102,7 +102,7 @@ class SessionItem(BaseModel):
 
 class CreateSessionRequest(BaseModel):
     title: Optional[str] = "New Chat"
-    user_id: Optional[str] = "guest"
+    user_id: Optional[str] = None
 
 class HealthResponse(BaseModel):
     status: str

@@ -57,9 +57,15 @@ class LearningService:
 
         return None
 
-    def store_memory(self, fact: str, category: str = "general", session_id: Optional[str] = None) -> Dict[str, Any]:
-        """Saves a permanent memory to SQLite."""
-        mem_id = db.add_memory(fact, category, session_id)
+    def store_memory(
+        self,
+        fact: str,
+        category: str = "general",
+        session_id: Optional[str] = None,
+        user_id: str = "guest",
+    ) -> Dict[str, Any]:
+        """Saves a permanent memory scoped to user_id."""
+        mem_id = db.add_memory(fact, category, session_id, user_id=user_id)
         return {
             "success": True,
             "id": mem_id,
@@ -68,11 +74,11 @@ class LearningService:
             "already_existed": (mem_id is None)
         }
 
-    def get_memories_prompt_injection(self) -> str:
+    def get_memories_prompt_injection(self, user_id: Optional[str] = None) -> str:
         """
-        Formats all saved memories into a clean markdown block to inject into the LLM system prompt.
+        Formats saved memories for a given user into a clean markdown block.
         """
-        memories = db.list_memories(limit=30)
+        memories = db.list_memories(limit=30, user_id=user_id)
         if not memories:
             return ""
 

@@ -58,6 +58,13 @@ class TestPhase276RuntimeSovereignty(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from unittest.mock import patch
+        cls._auth_env_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        cls._auth_env_patch.start()
         import webapp.database
         import webapp.main
         cls.test_db_dir = tempfile.mkdtemp(prefix="phase_2_7_6_db_")
@@ -69,6 +76,8 @@ class TestPhase276RuntimeSovereignty(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        if hasattr(cls, "_auth_env_patch"):
+            cls._auth_env_patch.stop()
         if hasattr(cls, "test_db_dir") and os.path.isdir(cls.test_db_dir):
             try:
                 import shutil

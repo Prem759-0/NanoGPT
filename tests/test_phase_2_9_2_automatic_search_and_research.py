@@ -398,10 +398,17 @@ class TestPhase292ResearchAndAPI(unittest.TestCase):
     """DETERMINISTIC TEST FIXTURE: MultiSourceResearcher, follow-ups, SSE stream & user isolation."""
 
     def test_01_multi_source_india_news_comparison_followup_isolation_and_sse_stream(self):
+        from unittest.mock import patch
         tmp_dir = tempfile.TemporaryDirectory()
         orig_db = web_main.db
         orig_researcher = web_main.multi_researcher
         orig_search_engine = web_main.web_search_engine
+        auth_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        auth_patch.start()
 
         try:
             tmp_db_path = os.path.join(tmp_dir.name, "phase_2_9_2_test.sqlite").replace("\\", "/")
@@ -498,13 +505,19 @@ class TestPhase292ResearchAndAPI(unittest.TestCase):
             self.assertTrue(fu_data["is_web_retrieval"])
             self.assertIn("Detailed View", fu_data["reply"])
 
-            # 5. User B attempting to reuse User A's session_id must NOT inherit User A's research context
+            # 5. User B attempting to reuse User A's session_id must be rejected (403) and fresh User B session must NOT inherit User A's research context
             fu_b = client.post(
                 "/api/chat",
                 json={"session_id": session_a, "message": "Compare the sources", "user_id": "user_B"},
             )
-            self.assertEqual(fu_b.status_code, 200)
-            fu_b_data = fu_b.json()
+            self.assertEqual(fu_b.status_code, 403)
+
+            fu_b_fresh = client.post(
+                "/api/chat",
+                json={"message": "Compare the sources", "user_id": "user_B"},
+            )
+            self.assertEqual(fu_b_fresh.status_code, 200)
+            fu_b_data = fu_b_fresh.json()
             self.assertNotEqual(fu_b_data["session_id"], session_a)
             self.assertFalse(fu_b_data["is_web_retrieval"])
 
@@ -517,6 +530,7 @@ class TestPhase292ResearchAndAPI(unittest.TestCase):
             web_main.multi_researcher = orig_researcher
             web_main.web_search_engine = orig_search_engine
             tmp_dir.cleanup()
+            auth_patch.stop()
 
     def test_02_sovereign_policy_and_training_lock_unchanged(self):
         self.assertFalse(AUTHORIZED_BY_PREM)

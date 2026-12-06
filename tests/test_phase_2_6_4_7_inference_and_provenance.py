@@ -52,6 +52,13 @@ class TestPhase2647InferenceAndProvenance(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from unittest.mock import patch
+        cls._auth_env_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        cls._auth_env_patch.start()
         ensure_pilot_checkpoint_fixture()
         import webapp.database
         try:
@@ -60,6 +67,11 @@ class TestPhase2647InferenceAndProvenance(unittest.TestCase):
             pass
         cls.client = TestClient(app)
         cls.service = ModelService(base_dir=PROJECT_ROOT)
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "_auth_env_patch"):
+            cls._auth_env_patch.stop()
 
     def test_01_direct_load_model_pilot_fails_closed_without_allow_fixture(self):
         """ModelService.load_model('moon-chat-pilot-v0') must return False without allow_fixture=True."""

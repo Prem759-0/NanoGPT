@@ -35,6 +35,13 @@ class TestStage22ScaledTrainingAndMultimodal(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from unittest.mock import patch
+        cls._auth_env_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        cls._auth_env_patch.start()
         from tests.checkpoint_fixture_utils import ensure_scaled_checkpoint_fixture
         cls.ckpt_path, cls.created_fixture = ensure_scaled_checkpoint_fixture()
         cls.client = TestClient(app)
@@ -43,6 +50,8 @@ class TestStage22ScaledTrainingAndMultimodal(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        if hasattr(cls, "_auth_env_patch"):
+            cls._auth_env_patch.stop()
         try:
             from tests.checkpoint_fixture_utils import cleanup_checkpoint_fixture
             cleanup_checkpoint_fixture(cls.ckpt_path, getattr(cls, "created_fixture", False))

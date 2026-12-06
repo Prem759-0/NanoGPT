@@ -578,10 +578,17 @@ class TestPhase291SecurityAndGroundedAPI(unittest.TestCase):
         self.assertNotIn("Youtube size=", jsx)
 
     def test_03_fastapi_endpoints_and_chat_followup_grounded_with_mock_transport(self):
+        from unittest.mock import patch
         tmp_dir = tempfile.TemporaryDirectory()
         orig_db = web_main.db
         orig_web_client = web_main.web_page_reader.client
         orig_yt_client = web_main.youtube_reader.client
+        auth_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        auth_patch.start()
 
         try:
             tmp_db_path = os.path.join(tmp_dir.name, "phase_2_9_1_test.sqlite").replace("\\", "/")
@@ -690,6 +697,7 @@ class TestPhase291SecurityAndGroundedAPI(unittest.TestCase):
             web_main.web_page_reader.client = orig_web_client
             web_main.youtube_reader.client = orig_yt_client
             tmp_dir.cleanup()
+            auth_patch.stop()
 
     def test_04_sovereign_policy_and_training_lock_preserved(self):
         self.assertFalse(AUTHORIZED_BY_PREM)

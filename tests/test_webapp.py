@@ -19,6 +19,13 @@ class TestSuperAIWebApp(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from unittest.mock import patch
+        cls._auth_env_patch = patch.dict(
+            os.environ,
+            {"MOON_ENV": "development", "MOON_DEV_AUTH_BYPASS": "true"},
+            clear=False,
+        )
+        cls._auth_env_patch.start()
         cls.temp_dir = None
         import webapp.database
         webapp.database.db = webapp.database.Database(db_url=f"sqlite:///{_test_db_path}")
@@ -55,6 +62,8 @@ class TestSuperAIWebApp(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        if hasattr(cls, "_auth_env_patch"):
+            cls._auth_env_patch.stop()
         if getattr(cls, "temp_dir", None):
             cls.temp_dir.cleanup()
             os.environ.pop("NANOGPT_CHECKPOINT_PATH", None)
