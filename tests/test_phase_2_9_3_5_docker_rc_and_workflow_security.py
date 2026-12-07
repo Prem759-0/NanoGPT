@@ -172,6 +172,24 @@ class TestPhase2935DockerRCAndWorkflowSecurity(unittest.TestCase):
         self.assertFalse((Path(bundle_dir) / "app.py").exists())
         self.assertFalse((Path(bundle_dir) / "frontend").exists())
 
+        # Verify stager runs cleanly in bare stdlib Python without third-party cryptography/urllib3 installed
+        bare_probe = (
+            "import sys; "
+            "sys.modules['cryptography'] = None; "
+            "sys.modules['urllib3'] = None; "
+            "import scripts.stage_hf_space as s; "
+            "res = s.validate_and_stage_hf_space(dry_run=True); "
+            "assert res['secret_findings'] == 0 and res['staged_file_count'] > 50"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", bare_probe],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, f"Bare-stdlib stager failed: {proc.stderr}")
+
         # Verify bundle checker fails closed if forbidden files appear
         dirty_bundle = os.path.join(self.tmp_dir, "hf_bundle_dirty")
         shutil.copytree(bundle_dir, dirty_bundle)

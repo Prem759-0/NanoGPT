@@ -29,7 +29,24 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from core.security.secret_hygiene import scan_files_for_real_secrets  # noqa: E402
+def _load_scan_files_for_real_secrets():
+    try:
+        from core.security.secret_hygiene import scan_files_for_real_secrets as _fn
+        return _fn
+    except ModuleNotFoundError:
+        import importlib.util
+
+        hygiene_path = os.path.join(PROJECT_ROOT, "core", "security", "secret_hygiene.py")
+        spec = importlib.util.spec_from_file_location("_moon_secret_hygiene_stdlib", hygiene_path)
+        if spec is None or spec.loader is None:
+            raise
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        return mod.scan_files_for_real_secrets
+
+
+scan_files_for_real_secrets = _load_scan_files_for_real_secrets()  # noqa: E402
 
 APPROVED_HF_SPACE_REPO = "a7006418/moon-ai-backend"
 
