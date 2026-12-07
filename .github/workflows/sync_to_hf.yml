@@ -46,45 +46,15 @@ jobs:
           python-version: "3.11"
 
       - name: Verify branch, commit SHA, confirmation & sovereign invariant
-        shell: bash
+        env:
+          INPUT_SOURCE_BRANCH: ${{ inputs.source_branch }}
+          INPUT_EXPECTED_COMMIT_SHA: ${{ inputs.expected_commit_sha }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_CONFIRM_DEPLOY: ${{ inputs.confirm_deploy }}
+          ACTUAL_BRANCH: ${{ github.ref_name }}
+          ACTUAL_SHA: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          ACTUAL_BRANCH="${GITHUB_REF_NAME:-}"
-          ACTUAL_SHA="${GITHUB_SHA:-}"
-          INPUT_BRANCH="${{ inputs.source_branch }}"
-          PINNED_SHA="${{ inputs.expected_commit_sha }}"
-
-          if [[ "${ACTUAL_BRANCH}" != "${APPROVED_SOURCE_BRANCH}" || "${INPUT_BRANCH}" != "${APPROVED_SOURCE_BRANCH}" ]]; then
-            echo "ERROR: Refusing HF Space sync from unapproved branch '${ACTUAL_BRANCH}' / input '${INPUT_BRANCH}' (locked to '${APPROVED_SOURCE_BRANCH}')."
-            exit 1
-          fi
-
-          if [[ -n "${PINNED_SHA}" ]]; then
-            if [[ ! "${PINNED_SHA}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
-              echo "ERROR: expected_commit_sha must be 7-40 hex characters."
-              exit 1
-            fi
-            if [[ "${ACTUAL_SHA,,}" != "${PINNED_SHA,,}"* ]]; then
-              echo "ERROR: Commit SHA mismatch (expected prefix '${PINNED_SHA}', got '${ACTUAL_SHA}')."
-              exit 1
-            fi
-          elif [[ "${{ inputs.dry_run }}" != "true" ]]; then
-            echo "ERROR: Live deploy requires expected_commit_sha pinned to 7-40 hex chars of target commit."
-            exit 1
-          fi
-
-          if [[ "${{ inputs.dry_run }}" != "true" && "${{ inputs.confirm_deploy }}" != "DEPLOY_HF_DOCKER" ]]; then
-            echo "ERROR: Live deploy requires confirm_deploy=DEPLOY_HF_DOCKER."
-            exit 1
-          fi
-
-          if [[ "${APPROVED_HF_SPACE_REPO}" != "a7006418/moon-ai-backend" ]]; then
-            echo "ERROR: Locked target repo mismatch."
-            exit 1
-          fi
-
-          echo "Verified target=${APPROVED_HF_SPACE_REPO} branch=${ACTUAL_BRANCH} sha=${ACTUAL_SHA}"
-          python -c "import core.policy as p; assert p.AUTHORIZED_BY_PREM is False; assert p.get_active_policy() == 'STRICT_SOVEREIGN_RANDOM_INIT_ONLY'"
+          python scripts/verify_hf_dispatch_env.py
 
       - name: Dry-run whitelist staging & secret scan
         run: |
@@ -105,6 +75,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Re-verify dispatch gate inside protected deployment job
+        env:
+          INPUT_SOURCE_BRANCH: ${{ inputs.source_branch }}
+          INPUT_EXPECTED_COMMIT_SHA: ${{ inputs.expected_commit_sha }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_CONFIRM_DEPLOY: ${{ inputs.confirm_deploy }}
+          ACTUAL_BRANCH: ${{ github.ref_name }}
+          ACTUAL_SHA: ${{ github.sha }}
+        run: |
+          python scripts/verify_hf_dispatch_env.py
 
       - name: Install huggingface_hub CLI/SDK
         run: |

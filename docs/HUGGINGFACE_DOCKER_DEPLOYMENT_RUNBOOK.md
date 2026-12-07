@@ -56,19 +56,20 @@ Configure these in **Hugging Face Space -> Settings -> Variables and secrets**:
 
 ## 3. Manual CI Staging & Space Sync Workflow
 
-[`sync_to_hf.yml`](../.github/workflows/sync_to_hf.yml) triggers **only via manual `workflow_dispatch`** (never automatically on push to `main` or feature branches) and is **strictly locked** to target Space `a7006418/moon-ai-backend` and approved branch `feature/phase-2-7-5-training-lock-audit-closure`:
+[`sync_to_hf.yml`](../.github/workflows/sync_to_hf.yml) triggers **only via manual `workflow_dispatch`** (never automatically on push to `main` or feature branches) and is **strictly locked** to target Space `a7006418/moon-ai-backend` and approved branch `feature/phase-2-7-5-training-lock-audit-closure`. All dispatch inputs (`source_branch`, `expected_commit_sha`, `dry_run`, `confirm_deploy`) pass strictly via step `env:` variables into [`verify_hf_dispatch_env.py`](../scripts/verify_hf_dispatch_env.py) (zero `${{ ... }}` interpolation in shell scripts):
 
 1. **Dry-run verification** (default `dry_run: true`):
-   - Verifies both `github.ref_name` and `inputs.source_branch` match `feature/phase-2-7-5-training-lock-audit-closure`
-   - Verifies sovereign policy (`AUTHORIZED_BY_PREM is False`)
+   - Validates branch, SHA, input hygiene, and sovereign policy (`AUTHORIZED_BY_PREM is False`) via `python scripts/verify_hf_dispatch_env.py`
    - Executes `python scripts/stage_hf_space.py --dry-run` (whitelist excluding `datasets/staging/pending_review_queue.jsonl`, blocklist, YAML frontmatter, `Dockerfile`, and `secret_hygiene` scan)
    - Does not require `HF_TOKEN` or upload anything.
 2. **Deliberate live deployment** (`dry_run: false`, `confirm_deploy: DEPLOY_HF_DOCKER`, `expected_commit_sha: <7-40 hex SHA>`):
-   - Verifies `GITHUB_SHA` matches the operator-pinned `expected_commit_sha`
+   - Re-validates `GITHUB_SHA` against the operator-pinned `expected_commit_sha` via `verify_hf_dispatch_env.py`
    - Runs inside protected GitHub Environment `huggingface-production`
    - Fails non-zero (`exit 1`) if `HF_TOKEN` is missing
    - Stages verified files via `python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle`
    - Uploads staged folder to locked `a7006418/moon-ai-backend` via `HfApi.upload_folder` (explicitly removing legacy `app.py`, `spaces_app.py`, `requirements.txt`, and `datasets/staging/*` if present).
+
+Additionally, [`ci.yml`](../.github/workflows/ci.yml) executes `docker-release-candidate` on pushes/PRs: staging `/tmp/hf_space_bundle`, building `moon-ai-backend:rc` using the production `Dockerfile`, and running live container smoke probes via [`verify_docker_rc_container.py`](../scripts/verify_docker_rc_container.py) without pushing to any registry.
 
 ---
 
@@ -84,8 +85,8 @@ python scripts/stage_hf_space.py --dry-run
 python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle
 
 # 3. Local Docker image build & smoke test (requires Docker Desktop / Engine running)
-docker build -t moon-ai-backend .
-docker run --rm -p 7860:7860 -e MOON_ENV=production moon-ai-backend
+docker build -t moon-ai-backend:rc /tmp/hf_space_bundle
+python scripts/verify_docker_rc_container.py --image moon-ai-backend:rc --bundle-dir /tmp/hf_space_bundle
 ```
 
 ### Post-Deploy Endpoint Checks

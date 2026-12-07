@@ -10,6 +10,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test-and-verify:
     name: Backend & Security Verification
@@ -73,7 +76,7 @@ jobs:
           python -m unittest discover -s tests -p "test_*.py"
 
   frontend-build:
-    name: Frontend Production Build
+    name: Frontend Production Build & Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -92,8 +95,37 @@ jobs:
         run: |
           npm install
 
+      - name: Run Frontend Unit Tests
+        working-directory: frontend
+        run: |
+          npm test
+
       - name: Build Frontend Application
         working-directory: frontend
         run: |
           npm run build
 
+  docker-release-candidate:
+    name: Docker Release Candidate Build & Runtime Smoke Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Stage Exact Hugging Face Space Bundle
+        run: |
+          python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle
+
+      - name: Build Production Docker Image from Staged Bundle (No Registry Push)
+        run: |
+          docker build -t moon-ai-backend:rc /tmp/hf_space_bundle
+
+      - name: Boot Container & Execute Runtime Smoke Tests
+        run: |
+          python scripts/verify_docker_rc_container.py --image moon-ai-backend:rc --bundle-dir /tmp/hf_space_bundle

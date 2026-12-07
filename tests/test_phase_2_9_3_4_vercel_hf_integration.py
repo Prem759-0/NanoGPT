@@ -178,10 +178,16 @@ class TestPhase2934VercelHFIntegration(unittest.TestCase):
         self.assertEqual(top_env.get("APPROVED_HF_SPACE_REPO"), "a7006418/moon-ai-backend")
         self.assertEqual(top_env.get("APPROVED_SOURCE_BRANCH"), "feature/phase-2-7-5-training-lock-audit-closure")
 
-        validate_script = wf["jobs"]["validate-and-stage"]["steps"][2]["run"]
-        self.assertIn("APPROVED_SOURCE_BRANCH", validate_script)
-        self.assertIn("PINNED_SHA", validate_script)
-        self.assertIn("DEPLOY_HF_DOCKER", validate_script)
+        validate_step = wf["jobs"]["validate-and-stage"]["steps"][2]
+        self.assertIn("scripts/verify_hf_dispatch_env.py", validate_step["run"])
+        self.assertNotIn("${{", validate_step["run"])
+        step_env = validate_step.get("env", {})
+        for expected_var in ("INPUT_SOURCE_BRANCH", "INPUT_EXPECTED_COMMIT_SHA", "INPUT_DRY_RUN", "INPUT_CONFIRM_DEPLOY"):
+            self.assertIn(expected_var, step_env)
+        gate_script = Path(PROJECT_ROOT, "scripts", "verify_hf_dispatch_env.py").read_text(encoding="utf-8")
+        self.assertIn("APPROVED_SOURCE_BRANCH", gate_script)
+        self.assertIn("INPUT_EXPECTED_COMMIT_SHA", gate_script)
+        self.assertIn("DEPLOY_HF_DOCKER", gate_script)
 
         deploy_job = wf["jobs"]["deploy-to-hf-space"]
         self.assertEqual(deploy_job.get("environment"), "huggingface-production")
