@@ -17,6 +17,7 @@ from core.security.clerk_auth import (
     ClerkJWTVerifier,
     JWTAuthError,
     is_dev_auth_bypass_enabled,
+    validate_production_configuration,
 )
 from core.security.cors import get_allowed_cors_origins
 from core.security.secret_hygiene import redact_database_url
@@ -109,6 +110,9 @@ def _get_clerk_verifier() -> ClerkJWTVerifier:
     """Returns a cached ClerkJWTVerifier keyed by the active environment configuration."""
     global _CACHED_VERIFIER_KEY, _CACHED_VERIFIER_INSTANCE
     cfg_key = (
+        os.environ.get("MOON_ENV", ""),
+        os.environ.get("SPACE_ID", ""),
+        os.environ.get("HF_SPACE_ID", ""),
         os.environ.get("CLERK_JWT_PUBLIC_KEY", ""),
         os.environ.get("CLERK_JWT_KEY", ""),
         os.environ.get("CLERK_JWKS_JSON", ""),
@@ -116,6 +120,9 @@ def _get_clerk_verifier() -> ClerkJWTVerifier:
         os.environ.get("CLERK_ISSUER", ""),
         os.environ.get("CLERK_AUDIENCE", ""),
         os.environ.get("CLERK_AUTHORIZED_PARTIES", ""),
+        os.environ.get("MOON_REQUIRE_CLERK_ISSUER", ""),
+        os.environ.get("MOON_REQUIRE_CLERK_AUDIENCE", ""),
+        os.environ.get("MOON_REQUIRE_CLERK_AZP", ""),
     )
     with _VERIFIER_CACHE_LOCK:
         if _CACHED_VERIFIER_INSTANCE is None or _CACHED_VERIFIER_KEY != cfg_key:
@@ -214,7 +221,28 @@ def _validate_session_ownership(session_id: Optional[str], user_id: str) -> Opti
 
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
-    # Startup: verify environment and status cleanly
+    # Startup: verify environment and status cleanly (never logs secrets)
+    prod_diag = validate_production_configuration(os.environ)
+    logger.info(
+        "Runtime security profile: production=%s auth_configured=%s issuer=%s aud=%s azp=%s cors_origins=%d db=%s",
+        prod_diag["is_production"],
+        prod_diag["auth_configured"],
+        prod_diag["issuer_configured"],
+        prod_diag["audience_configured"],
+        prod_diag["authorized_parties_configured"],
+        prod_diag["cors_origins_count"],
+        prod_diag["database_backend"],
+    )
+    for warn in prod_diag["warnings"]:
+        logger.warning("Runtime config notice: %s", warn)
+    for err in prod_diag["errors"]:
+        logger.error("Runtime config incomplete: %s", err)
+    strict_startup = str(os.environ.get("MOON_STRICT_PRODUCTION_STARTUP") or "").strip().lower() in ("1", "true", "yes")
+    if strict_startup and prod_diag["is_production"] and not prod_diag["is_valid"]:
+        raise RuntimeError(
+            "MOON_STRICT_PRODUCTION_STARTUP failed due to incomplete production configuration: "
+            + "; ".join(prod_diag["errors"])
+        )
     await asyncio.to_thread(model_service.get_health_snapshot)
     logger.info(f"NanoGPT Lab initialized. Model status: {model_service.get_status()}")
     yield

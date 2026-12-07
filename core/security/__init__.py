@@ -51,6 +51,7 @@ from core.security.clerk_auth import (
     ClerkJWTVerifier,
     JWTAuthError,
     is_dev_auth_bypass_enabled,
+    validate_production_configuration,
 )
 
 __all__ = [
@@ -89,4 +90,5 @@ __all__ = [
     "ClerkJWTVerifier",
     "JWTAuthError",
     "is_dev_auth_bypass_enabled",
+    "validate_production_configuration",
 ]

@@ -91,9 +91,9 @@ Because 7.6B models need an NVIDIA GPU to respond in seconds, you can run the ba
 
 ---
 
-## Alternative Backend: Hugging Face Spaces (24/7 Hosting)
+## Alternative Backend: Hugging Face Spaces (24/7 Docker Hosting)
 
-If you prefer 24/7 hosting without keeping Colab open:
-1. Go to [huggingface.co/spaces](https://huggingface.co/spaces) and create a **Docker Space**.
-2. Push the files in this repository (it already includes the pre-configured [Dockerfile](file:///d:/Downloads/linkden%20post/ai/Dockerfile) and [README_SPACES.md](file:///d:/Downloads/linkden%20post/ai/README_SPACES.md)).
-3. Hugging Face will automatically build and host the FastAPI server with a permanent HTTPS URL!
+If you prefer 24/7 hosting without keeping Colab open, follow the full Phase 2.9.3.3 runbook in [`docs/HUGGINGFACE_DOCKER_DEPLOYMENT_RUNBOOK.md`](docs/HUGGINGFACE_DOCKER_DEPLOYMENT_RUNBOOK.md):
+1. Target a Hugging Face **Docker Space** (`sdk: docker`, `app_port: 7860`) using [`README_SPACES.md`](README_SPACES.md), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), and [`requirements-webapp.txt`](requirements-webapp.txt).
+2. Configure required Space Secrets/Variables (`MOON_ENV=production`, `MOON_CORS_ORIGINS`, `CLERK_ISSUER`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES`, and external Neon `DATABASE_URL`).
+3. Validate locally with `python scripts/stage_hf_space.py --dry-run` and deploy deliberately via manual `workflow_dispatch` in [`.github/workflows/sync_to_hf.yml`](.github/workflows/sync_to_hf.yml) (never push secrets or `.env` files).

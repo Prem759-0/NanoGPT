@@ -1,5 +1,5 @@
 ---
-title: NanoGPT Lab Super-AI
+title: Moon AI Backend
 emoji: 🚀
 colorFrom: blue
 colorTo: indigo
@@ -8,12 +8,14 @@ app_port: 7860
 pinned: false
 ---
 
-# 🚀 NanoGPT Lab — Frontier Multi-Modal Super-AI Web App
+# Moon AI Sovereign FastAPI Backend
 
-A 100% private, self-hosted, multi-modal AI platform created by **Prem Gaikwad**.
+Production Docker backend for Moon AI hosted on Hugging Face Spaces (`sdk: docker`, `app_port: 7860`).
 
-## ✨ Features
-- 💻 **Coding AI (Codex & Claude Caliber)**: Full-stack code generation, Python sandbox, and live HTML5/JS web game player.
-- 🎨 **Image Studio (Higgsfield & Midjourney Caliber)**: 8K cinematic rendering and visual generation.
-- 🎬 **Video Studio (Kling & Runway Caliber)**: Spatio-temporal motion video generation (.mp4).
-- 🧠 **Autonomous Self-Learning**: Persistent memory bank across sessions.
+## Runtime Architecture & Guarantees
+- **API Server**: `uvicorn webapp.main:app --host 0.0.0.0 --port 7860`
+- **Health Check**: `GET /api/health` returns liveness (`status: "ok"`) and honest neural readiness (`model_status: "MODEL_NOT_READY"`).
+- **Authentication**: Fail-closed server-side Clerk JWT verification (`CLERK_ISSUER`, `CLERK_JWKS_URL` / `CLERK_JWT_PUBLIC_KEY`).
+- **CORS Policy**: Explicit allowlist configured via `MOON_CORS_ORIGINS` (wildcards prohibited with credentials).
+- **Database**: External PostgreSQL configured via `DATABASE_URL` (recommended for persistent production sessions).
+- **Sovereign Policy**: `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` with `AUTHORIZED_BY_PREM = False`.

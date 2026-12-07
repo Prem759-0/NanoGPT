@@ -1,0 +1,120 @@
+# Moon AI — Hugging Face Docker Deployment Runbook
+
+> **Scope & Status**: This runbook covers the hardened FastAPI Docker backend (`webapp.main:app`) for Hugging Face Docker Spaces. Neural weights remain in honest `MODEL_NOT_READY` status (`STRICT_SOVEREIGN_RANDOM_INIT_ONLY`, `AUTHORIZED_BY_PREM = False`).
+
+---
+
+## 1. Space Architecture & Bundle Layout
+
+The Hugging Face Docker Space builds directly from the repository `Dockerfile` on port `7860`:
+
+- **Space Manifest**: [`README_SPACES.md`](../README_SPACES.md) (staged as root `README.md` with `sdk: docker`, `app_port: 7860`)
+- **Container Definition**: [`Dockerfile`](../Dockerfile) (`python:3.11-slim`, CPU-only PyTorch, non-root `USER user`, `uvicorn webapp.main:app --host 0.0.0.0 --port 7860 --workers 1`, `HEALTHCHECK` on `/api/health`)
+- **Build Context Filter**: [`.dockerignore`](../.dockerignore) (excludes `.git/`, `.env*`, SQLite `*.db`, checkpoints `*.pt`/`*.gguf`, `frontend/`, `tests/`, `docs/`, generated media, and legacy `app.py`)
+- **Production Python Dependencies**: [`requirements-webapp.txt`](../requirements-webapp.txt) (audited FastAPI runtime deps without `transformers`, `gradio`, or `llama-cpp-python`)
+- **Deterministic Stager**: [`scripts/stage_hf_space.py`](../scripts/stage_hf_space.py) (enforces strict file allowlist + blocklist + secret scan before any upload)
+
+---
+
+## 2. Environment Variables & Hugging Face Space Secrets
+
+Configure these in **Hugging Face Space -> Settings -> Variables and secrets**:
+
+| Variable | Kind | Required | Value / Notes |
+| --- | --- | --- | --- |
+| `MOON_ENV` | Variable | Yes | `production` (default in `Dockerfile`; disables dev auth bypass & enforces `CLERK_ISSUER`) |
+| `MOON_CORS_ORIGINS` | Variable | Yes | Comma-separated exact frontend origin(s), e.g. your Vercel production URL (`*` is rejected) |
+| `CLERK_ISSUER` | Variable / Secret | Yes | Clerk Frontend API / issuer URL; missing in production fails protected routes closed (`503`) |
+| `CLERK_JWKS_URL` | Variable | Recommended | Explicit HTTPS JWKS URL (auto-derived from HTTPS `CLERK_ISSUER/.well-known/jwks.json` if omitted) |
+| `CLERK_AUTHORIZED_PARTIES` | Variable | Recommended | Comma-separated permitted Clerk `azp` frontend origin(s) |
+| `CLERK_AUDIENCE` | Variable | Optional | Expected JWT `aud` claim if using a custom Clerk JWT template |
+| `MOON_REQUIRE_CLERK_AUDIENCE` | Variable | Optional | Set `true` to fail closed (`503`) if `CLERK_AUDIENCE` is omitted |
+| `DATABASE_URL` | Secret | Recommended | Neon PostgreSQL pooled URI (`?sslmode=require`); if unset, ephemeral local SQLite is used |
+| `MOON_REQUIRE_DATABASE_URL` | Variable | Optional | Set `true` with `MOON_STRICT_PRODUCTION_STARTUP=true` to refuse boot without external DB |
+| `BRAVE_SEARCH_API_KEY` | Secret | Optional | Enables live open-web Brave search integration |
+| `SEARXNG_URL` | Variable | Optional | HTTPS SearXNG instance URL for metasearch |
+
+> **Security Rule**: Never set `MOON_DEV_AUTH_BYPASS=true` in production Spaces. Runtime checks permanently disable it in production (`is_dev_auth_bypass_enabled() -> False`) and `validate_production_configuration()` flags it as invalid.
+
+---
+
+## 3. Manual CI Staging & Space Sync Workflow
+
+[`sync_to_hf.yml`](../.github/workflows/sync_to_hf.yml) triggers **only via manual `workflow_dispatch`** (never automatically on push to `main`):
+
+1. **Dry-run verification** (default `dry_run: true`):
+   - Checks `github.ref_name == inputs.source_branch`
+   - Verifies sovereign policy (`AUTHORIZED_BY_PREM is False`)
+   - Executes `python scripts/stage_hf_space.py --dry-run` (whitelist, blocklist, YAML frontmatter, `Dockerfile`, and `secret_hygiene` scan)
+   - Does not require `HF_TOKEN` or upload anything.
+2. **Deliberate live deployment** (`dry_run: false`, `confirm_deploy: DEPLOY_HF_DOCKER`):
+   - Runs inside protected GitHub Environment `huggingface-production`
+   - Fails non-zero (`exit 1`) if `HF_TOKEN` is missing
+   - Stages verified files via `python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle`
+   - Uploads staged folder via `HfApi.upload_folder` (explicitly removing legacy `app.py`, `spaces_app.py`, and `requirements.txt` if still present in the Space).
+
+---
+
+## 4. Verification Commands
+
+### Local Pre-Deploy Checks
+
+```bash
+# 1. Validate whitelist bundle and scan staged files for secrets
+python scripts/stage_hf_space.py --dry-run
+
+# 2. Materialize bundle locally to inspect exact upload contents
+python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle
+
+# 3. Local Docker image build & smoke test (requires Docker Desktop / Engine running)
+docker build -t moon-ai-backend .
+docker run --rm -p 7860:7860 -e MOON_ENV=production moon-ai-backend
+```
+
+### Post-Deploy Endpoint Checks
+
+```bash
+# Public health check: expects HTTP 200, status="ok", model_status="MODEL_NOT_READY"
+curl -fsS https://<your-space-subdomain>.hf.space/api/health
+
+# Protected endpoint without token: expects HTTP 401 Unauthorized
+curl -i https://<your-space-subdomain>.hf.space/api/sessions
+
+# CORS preflight check for Vercel origin: expects Access-Control-Allow-Origin header match
+curl -i -X OPTIONS https://<your-space-subdomain>.hf.space/api/chat \
+  -H "Origin: https://<your-vercel-app>.vercel.app" \
+  -H "Access-Control-Request-Method: POST"
+```
+
+---
+
+## 5. Troubleshooting
+
+- **Protected routes return `503 Service Unavailable`**:
+  Check Space logs for `Runtime config incomplete`. Most commonly `CLERK_ISSUER` is missing or `CLERK_JWKS_URL` cannot reach Clerk's HTTPS JWKS endpoint.
+- **Protected routes return `401 Invalid JWT issuer / audience / azp`**:
+  Confirm `CLERK_ISSUER` matches the Clerk JWT `iss` claim exactly and `CLERK_AUTHORIZED_PARTIES` (if set) matches the frontend origin.
+- **Browser blocks requests with CORS error**:
+  Confirm `MOON_CORS_ORIGINS` contains the exact `https://...` Vercel origin (no trailing slash, no wildcard `*`).
+- **Chat sessions disappear after Space restarts**:
+  `DATABASE_URL` is unset and SQLite fell back to container-local storage. Set `DATABASE_URL` in HF Space Secrets to a rotated Neon PostgreSQL URL.
+- **Chat responses report `MODEL_NOT_READY`**:
+  Expected sovereign behavior until genuine datasets and owner-authorized training (`AUTHORIZED_BY_PREM = True`) produce a signed checkpoint.
+
+---
+
+## 6. Rollback Procedure
+
+1. In GitHub Actions, run **Sync to Hugging Face Docker Space** against the prior known-good commit/branch, **or**
+2. Open the Hugging Face Space **Files -> History** tab (`huggingface.co/spaces/<owner>/<space>/commits/main`) and revert the Space commit.
+
+---
+
+## 7. Owner-Only Actions Required Outside This Repo
+
+These steps require Prem's GitHub, Hugging Face, Clerk, and Vercel account access and are **not** automated in code:
+
+1. Create/configure GitHub Environment `huggingface-production` and store secret `HF_TOKEN` (fine-grained write token scoped only to the Space repo).
+2. Configure Secrets & Variables on Hugging Face Space `a7006418/moon-ai-backend` (`MOON_CORS_ORIGINS`, `CLERK_ISSUER`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES`, `DATABASE_URL`, etc.).
+3. Manually dispatch **Sync to Hugging Face Docker Space** (`dry_run: true` first to verify, then `dry_run: false` + `confirm_deploy: DEPLOY_HF_DOCKER`).
+4. Verify Space build logs + `/api/health`, then update Vercel routing (`VITE_API_URL` / frontend proxy) in the dedicated frontend integration step.

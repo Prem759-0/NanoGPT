@@ -30,8 +30,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
-from core.security.cors import is_production_runtime
-from core.tools.web.client import SafeHTTPClient
+from core.security.cors import CORSConfigurationError, get_allowed_cors_origins, is_production_runtime
+from core.security.secret_hygiene import is_placeholder_database_url
+from core.tools.web.client import DEFAULT_ALLOWED_CONTENT_TYPES, SafeHTTPClient
 
 _SUPPORTED_ALGS = {
     "RS256": hashes.SHA256,
@@ -108,6 +109,37 @@ def _normalize_issuer(val: Optional[str]) -> str:
     return str(val or "").strip().rstrip("/")
 
 
+def _parse_bool_flag(raw: Optional[str], default: bool = False) -> bool:
+    if raw is None or not str(raw).strip():
+        return default
+    low = str(raw).strip().lower()
+    if low in ("1", "true", "yes", "on"):
+        return True
+    if low in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+_AUTH_PLACEHOLDER_MARKERS = (
+    "your-clerk-domain",
+    "your_clerk",
+    "your-api-audience",
+    "your_api_audience",
+    "<",
+    ">",
+    "placeholder",
+    "replace_me",
+    "changeme",
+)
+
+
+def _looks_like_auth_placeholder(val: Optional[str]) -> bool:
+    low = str(val or "").strip().lower()
+    if not low:
+        return False
+    return any(marker in low for marker in _AUTH_PLACEHOLDER_MARKERS)
+
+
 class ClerkJWTVerifier:
     """
     Server-side cryptographic Clerk JWT verifier supporting static PEM keys,
@@ -123,17 +155,32 @@ class ClerkJWTVerifier:
         expected_issuer: Optional[str] = None,
         expected_audiences: Sequence[str] = (),
         authorized_parties: Sequence[str] = (),
+        require_issuer: bool = False,
+        require_audience: bool = False,
+        require_authorized_parties: bool = False,
         leeway_seconds: int = 5,
         jwks_cache_ttl_sec: float = 300.0,
         http_client: Optional[SafeHTTPClient] = None,
         clock_fn=None,
     ) -> None:
         self.expected_issuer = _normalize_issuer(expected_issuer) if expected_issuer else None
+        if self.expected_issuer and _looks_like_auth_placeholder(self.expected_issuer):
+            raise JWTAuthError("Configured CLERK_ISSUER contains unresolved placeholder text.", status_code=503)
         self.expected_audiences = [a.strip() for a in expected_audiences if str(a).strip()]
+        if any(_looks_like_auth_placeholder(a) for a in self.expected_audiences):
+            raise JWTAuthError("Configured CLERK_AUDIENCE contains unresolved placeholder text.", status_code=503)
         self.authorized_parties = [p.strip().rstrip("/") for p in authorized_parties if str(p).strip()]
+        self.require_issuer = bool(require_issuer)
+        self.require_audience = bool(require_audience)
+        self.require_authorized_parties = bool(require_authorized_parties)
         self.leeway_seconds = max(0, int(leeway_seconds))
         self.jwks_cache_ttl_sec = max(1.0, float(jwks_cache_ttl_sec))
-        self.http_client = http_client or SafeHTTPClient(connect_timeout=4.0, read_timeout=6.0, max_redirects=2)
+        self.http_client = http_client or SafeHTTPClient(
+            connect_timeout=4.0,
+            read_timeout=6.0,
+            max_redirects=2,
+            allowed_content_types=DEFAULT_ALLOWED_CONTENT_TYPES | {"application/jwk-set+json"},
+        )
         self._clock_fn = clock_fn or time.time
 
         self._lock = threading.RLock()
@@ -152,6 +199,8 @@ class ClerkJWTVerifier:
 
         self.jwks_url = str(jwks_url or "").strip() or None
         if self.jwks_url:
+            if _looks_like_auth_placeholder(self.jwks_url):
+                raise JWTAuthError("Configured CLERK_JWKS_URL contains unresolved placeholder text.", status_code=503)
             parsed = urllib.parse.urlsplit(self.jwks_url)
             if parsed.scheme.lower() != "https" or not parsed.hostname:
                 raise JWTAuthError("CLERK_JWKS_URL must be a valid HTTPS URL.", status_code=503)
@@ -181,6 +230,11 @@ class ClerkJWTVerifier:
         raw_azp = str(env.get("CLERK_AUTHORIZED_PARTIES") or "").strip()
         azp_list = [p.strip() for p in raw_azp.split(",") if p.strip()] if raw_azp else []
 
+        is_prod = is_production_runtime(env)
+        require_issuer = is_prod or _parse_bool_flag(env.get("MOON_REQUIRE_CLERK_ISSUER"), default=False)
+        require_audience = bool(audiences) or _parse_bool_flag(env.get("MOON_REQUIRE_CLERK_AUDIENCE"), default=False)
+        require_azp = bool(azp_list) or _parse_bool_flag(env.get("MOON_REQUIRE_CLERK_AZP"), default=False)
+
         return cls(
             public_key_pem=pem,
             jwks_json=jwks_json,
@@ -188,12 +242,27 @@ class ClerkJWTVerifier:
             expected_issuer=issuer,
             expected_audiences=audiences,
             authorized_parties=azp_list,
+            require_issuer=require_issuer,
+            require_audience=require_audience,
+            require_authorized_parties=require_azp,
             http_client=http_client,
         )
 
     @property
-    def is_configured(self) -> bool:
+    def has_signing_keys(self) -> bool:
         return bool(self._static_pem_key is not None or self._static_jwks_list or self.jwks_url)
+
+    @property
+    def is_configured(self) -> bool:
+        if not self.has_signing_keys:
+            return False
+        if self.require_issuer and not self.expected_issuer:
+            return False
+        if self.require_audience and not self.expected_audiences:
+            return False
+        if self.require_authorized_parties and not self.authorized_parties:
+            return False
+        return True
 
     @staticmethod
     def _load_jwks_into(raw_json: str, by_kid: Dict[str, Any], key_list: List[Any]) -> None:
@@ -240,9 +309,21 @@ class ClerkJWTVerifier:
             self._cached_remote_list = new_list
             self._cache_expires_at = now + self.jwks_cache_ttl_sec
 
-    def _resolve_signing_keys(self, kid: Optional[str]) -> List[Any]:
-        if not self.is_configured:
+    def _assert_configured(self) -> None:
+        if not self.has_signing_keys:
             raise JWTAuthError("Server Clerk JWT verifier is not configured.", status_code=503)
+        if self.require_issuer and not self.expected_issuer:
+            raise JWTAuthError("CLERK_ISSUER is required in production mode.", status_code=503)
+        if self.require_audience and not self.expected_audiences:
+            raise JWTAuthError("CLERK_AUDIENCE is required when audience validation is enforced.", status_code=503)
+        if self.require_authorized_parties and not self.authorized_parties:
+            raise JWTAuthError(
+                "CLERK_AUTHORIZED_PARTIES is required when authorized-party validation is enforced.",
+                status_code=503,
+            )
+
+    def _resolve_signing_keys(self, kid: Optional[str]) -> List[Any]:
+        self._assert_configured()
 
         candidates: List[Any] = []
         if self._static_pem_key is not None:
@@ -304,8 +385,7 @@ class ClerkJWTVerifier:
 
     def verify_token(self, token: str) -> AuthenticatedUser:
         """Cryptographically verifies a JWT and validates standard & Clerk claims."""
-        if not self.is_configured:
-            raise JWTAuthError("Server Clerk JWT verifier is not configured.", status_code=503)
+        self._assert_configured()
 
         raw = str(token or "").strip()
         parts = raw.split(".")
@@ -411,3 +491,90 @@ def is_dev_auth_bypass_enabled(environ: Optional[Mapping[str, str]] = None) -> b
     if moon_env not in ("development", "dev", "local", "test"):
         return False
     return str(env.get("MOON_DEV_AUTH_BYPASS") or "").strip().lower() in ("1", "true", "yes")
+
+
+def validate_production_configuration(environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """
+    Performs non-secret runtime readiness & security configuration validation.
+    Never logs or returns credential values, PEM keys, JWKS JSON, or raw DB URLs.
+    """
+    env = os.environ if environ is None else environ
+    is_prod = is_production_runtime(env)
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    verifier: Optional[ClerkJWTVerifier] = None
+    try:
+        verifier = ClerkJWTVerifier.from_env(env)
+    except JWTAuthError as exc:
+        errors.append(exc.detail)
+
+    if verifier is not None:
+        if is_prod and not verifier.has_signing_keys:
+            errors.append(
+                "Clerk signing keys are unconfigured (set CLERK_ISSUER, CLERK_JWKS_URL, or CLERK_JWT_PUBLIC_KEY)."
+            )
+        if is_prod and not verifier.expected_issuer:
+            errors.append("CLERK_ISSUER is required in production mode.")
+        if verifier.require_audience and not verifier.expected_audiences:
+            errors.append("CLERK_AUDIENCE is required when MOON_REQUIRE_CLERK_AUDIENCE=true.")
+        elif is_prod and not verifier.expected_audiences:
+            warnings.append("CLERK_AUDIENCE is unset; audience validation is recommended if using Clerk JWT templates.")
+        if verifier.require_authorized_parties and not verifier.authorized_parties:
+            errors.append("CLERK_AUTHORIZED_PARTIES is required when MOON_REQUIRE_CLERK_AZP=true.")
+        elif is_prod and not verifier.authorized_parties:
+            warnings.append("CLERK_AUTHORIZED_PARTIES is unset; azp allowlisting is recommended for production origins.")
+
+    if is_prod and _parse_bool_flag(env.get("MOON_DEV_AUTH_BYPASS"), default=False):
+        errors.append("MOON_DEV_AUTH_BYPASS=true is prohibited in production or hosted Space environments.")
+
+    cors_count = 0
+    try:
+        cors_origins = get_allowed_cors_origins(env)
+        cors_count = len(cors_origins)
+        if is_prod and cors_count == 0:
+            errors.append("MOON_CORS_ORIGINS (or FRONTEND_ORIGIN) must configure explicit non-wildcard production origins.")
+    except CORSConfigurationError as exc:
+        errors.append(str(exc))
+
+    raw_db_url = str(env.get("DATABASE_URL") or "").strip()
+    require_db = _parse_bool_flag(env.get("MOON_REQUIRE_DATABASE_URL"), default=False)
+    if raw_db_url:
+        if raw_db_url.startswith(("postgresql://", "postgres://")):
+            if is_placeholder_database_url(raw_db_url):
+                db_backend = "invalid_placeholder"
+                db_configured = False
+                errors.append("DATABASE_URL contains placeholder template text; configure a real Postgres URL or unset it.")
+            else:
+                db_backend = "postgres"
+                db_configured = True
+        elif raw_db_url.startswith("sqlite://"):
+            db_backend = "sqlite_explicit"
+            db_configured = True
+            if is_prod:
+                warnings.append("DATABASE_URL uses SQLite; ephemeral container filesystems reset across Space rebuilds.")
+        else:
+            db_backend = "unsupported_scheme"
+            db_configured = False
+            errors.append("DATABASE_URL uses an unsupported scheme; expected postgresql://, postgres://, or sqlite://.")
+    else:
+        db_backend = "sqlite_ephemeral" if is_prod else "sqlite_local"
+        db_configured = False
+        if is_prod and require_db:
+            errors.append("DATABASE_URL is required when MOON_REQUIRE_DATABASE_URL=true in production mode.")
+        elif is_prod:
+            warnings.append("DATABASE_URL is unset; container uses ephemeral local SQLite unless Postgres is configured.")
+
+    return {
+        "is_production": is_prod,
+        "is_valid": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "auth_configured": bool(verifier is not None and verifier.is_configured),
+        "issuer_configured": bool(verifier is not None and verifier.expected_issuer),
+        "audience_configured": bool(verifier is not None and verifier.expected_audiences),
+        "authorized_parties_configured": bool(verifier is not None and verifier.authorized_parties),
+        "cors_origins_count": cors_count,
+        "database_configured": db_configured,
+        "database_backend": db_backend,
+    }

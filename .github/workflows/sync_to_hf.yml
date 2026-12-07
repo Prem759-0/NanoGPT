@@ -1,43 +1,130 @@
-name: Sync to Hugging Face Spaces
+name: Sync to Hugging Face Docker Space
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate and dry-run bundle only (uncheck ONLY for deliberate live upload)"
+        required: true
+        type: boolean
+        default: true
+      confirm_deploy:
+        description: "Type DEPLOY_HF_DOCKER to authorize a live upload when dry_run is false"
+        required: false
+        type: string
+        default: ""
+      source_branch:
+        description: "Expected repository branch permitted to stage/deploy"
+        required: true
+        type: string
+        default: "feature/phase-2-7-5-training-lock-audit-closure"
+      space_repo:
+        description: "Target Hugging Face Space repository (owner/name)"
+        required: true
+        type: string
+        default: "a7006418/moon-ai-backend"
+
+permissions:
+  contents: read
 
 jobs:
-  sync-to-hub:
+  validate-and-stage:
+    name: Validate HF Docker Space Bundle
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Set up Python
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: "3.11"
 
-      - name: Install Hugging Face Hub
-        run: pip install --upgrade huggingface_hub
+      - name: Verify branch, confirmation & sovereign invariant
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL_BRANCH="${GITHUB_REF_NAME:-}"
+          EXPECTED_BRANCH="${{ inputs.source_branch }}"
+          if [[ "${ACTUAL_BRANCH}" != "${EXPECTED_BRANCH}" ]]; then
+            echo "ERROR: Refusing HF Space sync from unexpected branch '${ACTUAL_BRANCH}' (expected '${EXPECTED_BRANCH}')."
+            exit 1
+          fi
+          if [[ "${{ inputs.dry_run }}" != "true" && "${{ inputs.confirm_deploy }}" != "DEPLOY_HF_DOCKER" ]]; then
+            echo "ERROR: Live deploy requires confirm_deploy=DEPLOY_HF_DOCKER."
+            exit 1
+          fi
+          python -c "import core.policy as p; assert p.AUTHORIZED_BY_PREM is False; assert p.get_active_policy() == 'STRICT_SOVEREIGN_RANDOM_INIT_ONLY'"
 
-      - name: Upload files to Hugging Face Spaces
+      - name: Dry-run whitelist staging & secret scan
+        run: |
+          python scripts/stage_hf_space.py --dry-run
+
+  deploy-to-hf-space:
+    name: Upload Verified Docker Space Bundle
+    needs: validate-and-stage
+    if: ${{ inputs.dry_run == false && inputs.confirm_deploy == 'DEPLOY_HF_DOCKER' }}
+    runs-on: ubuntu-latest
+    environment: huggingface-production
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install huggingface_hub CLI/SDK
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir huggingface_hub
+
+      - name: Stage whitelist bundle & fail closed if HF_TOKEN missing
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python -c '
-          import os, sys
+          python - << 'EOF'
+          import os
+          import sys
+          token = os.environ.get("HF_TOKEN", "").strip()
+          if not token:
+              print("ERROR: HF_TOKEN secret is not configured in huggingface-production environment.", file=sys.stderr)
+              sys.exit(1)
+          EOF
+          python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle
+
+      - name: Upload Docker Space bundle to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACE_REPO: ${{ inputs.space_repo }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          python - << 'EOF'
+          import os
+          import sys
           from huggingface_hub import HfApi
 
-          token = os.environ.get("HF_TOKEN")
+          token = os.environ.get("HF_TOKEN", "").strip()
           if not token:
-              print("Notice: HF_TOKEN secret is not set in GitHub repository settings. Skipping HF sync.")
-              sys.exit(0)
+              print("ERROR: HF_TOKEN is missing; aborting live Hugging Face Space upload.", file=sys.stderr)
+              sys.exit(1)
+
+          repo = os.environ["SPACE_REPO"].strip()
+          branch = os.environ["SOURCE_BRANCH"].strip()
+          sha = os.environ["SOURCE_SHA"].strip()[:12]
 
           api = HfApi(token=token)
-          repo = "a7006418/moon-ai-backend"
-          print(f"Syncing app.py to {repo}...")
-          api.upload_file(path_or_fileobj="app.py", path_in_repo="app.py", repo_id=repo, repo_type="space")
-          if os.path.exists("requirements.txt"):
-              print(f"Syncing requirements.txt to {repo}...")
-              api.upload_file(path_or_fileobj="requirements.txt", path_in_repo="requirements.txt", repo_id=repo, repo_type="space")
-          print("Successfully updated Hugging Face Space via HfApi!")
-          '
+          print(f"Uploading verified Docker Space bundle to {repo} from {branch}@{sha}...")
+          api.upload_folder(
+              folder_path="/tmp/hf_space_bundle",
+              repo_id=repo,
+              repo_type="space",
+              commit_message=f"Sync Moon AI FastAPI Docker backend from {branch}@{sha}",
+              delete_patterns=["app.py", "spaces_app.py", "requirements.txt"],
+          )
+          print("Hugging Face Docker Space upload complete.")
+          EOF

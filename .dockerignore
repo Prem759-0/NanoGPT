@@ -1,0 +1,107 @@
+# Git & CI metadata
+.git/
+.github/
+.gitignore
+
+# Virtualenvs, caches, IDE & OS clutter
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+Thumbs.db
+*.log
+
+# Secrets & local environment files (never bake credentials into Docker images)
+.env
+.env.*
+*.pem
+*.key
+
+# Local databases & ephemeral SQLite state
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Model weights, checkpoints & binary artifacts
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.ckpt
+*.gguf
+*.onnx
+*.h5
+*.pkl
+models/checkpoints/
+models/teachers/
+models/higgsfield_3d/
+
+# Frontend source, Node dependencies & static build artifacts (hosted on Vercel)
+frontend/
+node_modules/
+
+# Tests, documentation, notebooks, helper scripts & local artifacts
+tests/
+docs/
+notebooks/
+scripts/
+*.ipynb
+*.pdf
+
+# Training / generated / dev datasets (preserve only public metadata needed by /api/dataset/progress)
+outputs/
+outputs*/
+generated_images/
+generated_videos/
+generated_docs/
+webapp/static/generated/*
+!webapp/static/generated/.gitkeep
+data/documents/*
+!data/documents/.gitkeep
+data/sandbox/*
+!data/sandbox/.gitkeep
+data/images/
+data/images_3d/
+data/raw/
+data/openwebtext/
+data/shakespeare/
+data/shakespeare_char/
+data/assistant_chat/
+datasets/quarantine/
+datasets/development/
+datasets/sources/raw_cache/
+datasets/sources/.manifest_audit_cache.json
+datasets/manifests/chat_*.jsonl
+datasets/manifests/code_*.jsonl
+datasets/manifests/expanded_*.jsonl
+datasets/manifests/image_*.jsonl
+datasets/manifests/scaled_*.jsonl
+datasets/manifests/synthetic_*.jsonl
+datasets/manifests/video_*.jsonl
+datasets/manifests/quarantined_*.jsonl
+datasets/manifests/teacher_*.jsonl
+
+# Legacy Gradio / Colab / training scripts (superseded by FastAPI webapp.main:app)
+app.py
+spaces_app.py
+spaces_requirements.txt
+requirements.txt
+requirements-gpu.txt
+train.py
+train_coding_ai_colab.py
+sample.py
+bench.py
+configurator.py
+validate_hardware.py
+readiness_gate.py
+upload_to_hf.py
+fix_app.py
+test_db.py
