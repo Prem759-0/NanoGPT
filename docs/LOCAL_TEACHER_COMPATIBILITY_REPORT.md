@@ -1,7 +1,11 @@
-# MOON AI — LOCAL TEACHER COMPATIBILITY & HARDWARE FEASIBILITY REPORT
+# MOON AI — LOCAL TEACHER COMPATIBILITY & HARDWARE FEASIBILITY REPORT (HISTORICAL / QUARANTINED)
+
+> [!WARNING]
+> **QUARANTINED HISTORICAL DOCUMENT (NON-PRODUCTION):** This hardware feasibility study documents legacy `TEACHER_STUDENT_RANDOM_INIT` (Policy B) teacher distillation experiments, which are **superseded and prohibited for active production training** under `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` (`core/policy.py`).
+
 **Document Reference:** `docs/LOCAL_TEACHER_COMPATIBILITY_REPORT.md`  
 **Chief ML Systems Architect:** Prem Gaikwad (India 🇮🇳)  
-**Ownership Policy:** `TEACHER_STUDENT_RANDOM_INIT` (Policy B)  
+**Historical Superseded Policy:** `TEACHER_STUDENT_RANDOM_INIT` (Policy B — Quarantined)  
 **Target Hardware Environment:** Google Colab Free NVIDIA T4 GPU (15.3 GB Usable VRAM) & CPU Local Fallback  
 **Date:** November 4, 2026  
 

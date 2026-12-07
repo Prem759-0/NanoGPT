@@ -1,0 +1,72 @@
+# Moon AI — Stage A Sovereign Raw-Text Pretraining Configuration
+# Chief ML Systems Architect: Prem Gaikwad (India)
+# Ownership Policy: STRICT_SOVEREIGN_RANDOM_INIT_ONLY
+# Learning Stage: STAGE_A_RAW_TEXT_CAUSAL_PRETRAINING
+# Lock Status: Production training locked until core.policy.AUTHORIZED_BY_PREM = True
+
+learning_stage: "STAGE_A_RAW_TEXT_CAUSAL_PRETRAINING"
+model_track: "moon-pretrain-v0"
+ownership_policy: "STRICT_SOVEREIGN_RANDOM_INIT_ONLY"
+
+teacher_distillation:
+  enabled: false
+  strategy: "POLICY_STRICT_SOVEREIGN_ZERO_TEACHER"
+  allow_teacher_demonstrations: false
+  prohibit_teacher_checkpoint_weights: true
+
+tokenizer:
+  tokenizer_path: "models/pretrain/tokenizer.json"
+  vocab_size: 8192
+  pretokenize_mode: "unicode_chunk_v1"
+  fit_split_only: "train"
+
+model:
+  name: "moon-pretrain-pilot-30m"
+  init_from: "scratch"
+  initialization: "random_gaussian_scratch"
+  n_layer: 8
+  n_head: 8
+  n_embd: 512
+  block_size: 1024
+  vocab_size: 8192
+  dropout: 0.0
+  bias: false
+  weight_tying: true
+
+training:
+  loss_objective: "causal_next_token_all_nonpad"
+  document_boundary_isolation: true
+  sequence_packing: true
+  batch_size: 4
+  gradient_accumulation_steps: 8
+  max_iters: 1000
+  eval_interval: 100
+  eval_iters: 20
+  save_interval: 250
+  warmup_iters: 100
+  lr_decay_iters: 1000
+  learning_rate: 0.0006
+  min_lr: 0.00006
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  mixed_precision: "fp16"
+  dtype: "float16"
+  seed: 1337
+
+paths:
+  train_manifest: "datasets/pretrain/manifests/pretrain_train.jsonl"
+  val_manifest: "datasets/pretrain/manifests/pretrain_val.jsonl"
+  test_manifest: "datasets/pretrain/manifests/pretrain_test.jsonl"
+  provenance_manifest: "datasets/pretrain/manifests/pretrain_provenance.json"
+  checkpoint_dir: "models/checkpoints/pretrain"
+  checkpoint_name: "moon_pretrain_v0.pt"
+  best_checkpoint_name: "moon_pretrain_v0_best.pt"
+
+targets:
+  engineering_smoke_min_docs: 3
+  engineering_smoke_min_tokens: 1024
+  pilot_min_docs: 1000
+  pilot_min_tokens: 5000000
+  meaningful_base_min_tokens: 500000000

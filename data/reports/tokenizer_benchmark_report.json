@@ -1,0 +1,555 @@
+{
+  "schema_version": "moon_phase3_tokenizer_benchmark_v1",
+  "generated_at_utc": "2026-12-07T18:40:29.377282+00:00",
+  "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
+  "training_corpus_segments": 432,
+  "vocab_scales_evaluated": [
+    512,
+    2048,
+    4096,
+    8192,
+    16384,
+    32768
+  ],
+  "scaling_results": [
+    {
+      "target_vocab_size": 512,
+      "achieved_vocab_size": 512,
+      "merges_learned": 249,
+      "corpus_saturated_before_target": false,
+      "train_seconds": 0.3466,
+      "probe_encode_decode_ms": 7.045,
+      "overall_bytes_per_token": 1.265,
+      "roundtrip_pass_rate": 1.0,
+      "per_domain": {
+        "english": {
+          "chars": 184,
+          "utf8_bytes": 184,
+          "token_count": 85,
+          "bytes_per_token": 2.165,
+          "tokens_per_char": 0.462,
+          "compression_ratio": 2.165,
+          "lossless_roundtrip": true
+        },
+        "hindi_devanagari": {
+          "chars": 161,
+          "utf8_bytes": 425,
+          "token_count": 425,
+          "bytes_per_token": 1.0,
+          "tokens_per_char": 2.64,
+          "compression_ratio": 1.0,
+          "lossless_roundtrip": true
+        },
+        "hinglish": {
+          "chars": 182,
+          "utf8_bytes": 182,
+          "token_count": 109,
+          "bytes_per_token": 1.67,
+          "tokens_per_char": 0.599,
+          "compression_ratio": 1.67,
+          "lossless_roundtrip": true
+        },
+        "python_code": {
+          "chars": 299,
+          "utf8_bytes": 299,
+          "token_count": 239,
+          "bytes_per_token": 1.251,
+          "tokens_per_char": 0.799,
+          "compression_ratio": 1.251,
+          "lossless_roundtrip": true
+        },
+        "web_js_html": {
+          "chars": 143,
+          "utf8_bytes": 143,
+          "token_count": 103,
+          "bytes_per_token": 1.388,
+          "tokens_per_char": 0.72,
+          "compression_ratio": 1.388,
+          "lossless_roundtrip": true
+        },
+        "math_symbolic": {
+          "chars": 91,
+          "utf8_bytes": 99,
+          "token_count": 92,
+          "bytes_per_token": 1.076,
+          "tokens_per_char": 1.011,
+          "compression_ratio": 1.076,
+          "lossless_roundtrip": true
+        }
+      },
+      "embedding_footprint_512d": {
+        "n_embd": 512,
+        "embedding_params": 262144,
+        "weights_fp16_mb": 0.5,
+        "adamw_states_fp32_mb": 3.0
+      },
+      "embedding_footprint_768d": {
+        "n_embd": 768,
+        "embedding_params": 393216,
+        "weights_fp16_mb": 0.75,
+        "adamw_states_fp32_mb": 4.5
+      }
+    },
+    {
+      "target_vocab_size": 2048,
+      "achieved_vocab_size": 2048,
+      "merges_learned": 1785,
+      "corpus_saturated_before_target": false,
+      "train_seconds": 0.4777,
+      "probe_encode_decode_ms": 2.206,
+      "overall_bytes_per_token": 1.387,
+      "roundtrip_pass_rate": 1.0,
+      "per_domain": {
+        "english": {
+          "chars": 184,
+          "utf8_bytes": 184,
+          "token_count": 50,
+          "bytes_per_token": 3.68,
+          "tokens_per_char": 0.272,
+          "compression_ratio": 3.68,
+          "lossless_roundtrip": true
+        },
+        "hindi_devanagari": {
+          "chars": 161,
+          "utf8_bytes": 425,
+          "token_count": 425,
+          "bytes_per_token": 1.0,
+          "tokens_per_char": 2.64,
+          "compression_ratio": 1.0,
+          "lossless_roundtrip": true
+        },
+        "hinglish": {
+          "chars": 182,
+          "utf8_bytes": 182,
+          "token_count": 94,
+          "bytes_per_token": 1.936,
+          "tokens_per_char": 0.516,
+          "compression_ratio": 1.936,
+          "lossless_roundtrip": true
+        },
+        "python_code": {
+          "chars": 299,
+          "utf8_bytes": 299,
+          "token_count": 226,
+          "bytes_per_token": 1.323,
+          "tokens_per_char": 0.756,
+          "compression_ratio": 1.323,
+          "lossless_roundtrip": true
+        },
+        "web_js_html": {
+          "chars": 143,
+          "utf8_bytes": 143,
+          "token_count": 80,
+          "bytes_per_token": 1.788,
+          "tokens_per_char": 0.559,
+          "compression_ratio": 1.788,
+          "lossless_roundtrip": true
+        },
+        "math_symbolic": {
+          "chars": 91,
+          "utf8_bytes": 99,
+          "token_count": 85,
+          "bytes_per_token": 1.165,
+          "tokens_per_char": 0.934,
+          "compression_ratio": 1.165,
+          "lossless_roundtrip": true
+        }
+      },
+      "embedding_footprint_512d": {
+        "n_embd": 512,
+        "embedding_params": 1048576,
+        "weights_fp16_mb": 2.0,
+        "adamw_states_fp32_mb": 12.0
+      },
+      "embedding_footprint_768d": {
+        "n_embd": 768,
+        "embedding_params": 1572864,
+        "weights_fp16_mb": 3.0,
+        "adamw_states_fp32_mb": 18.0
+      }
+    },
+    {
+      "target_vocab_size": 4096,
+      "achieved_vocab_size": 3828,
+      "merges_learned": 3565,
+      "corpus_saturated_before_target": true,
+      "train_seconds": 0.5443,
+      "probe_encode_decode_ms": 3.046,
+      "overall_bytes_per_token": 1.429,
+      "roundtrip_pass_rate": 1.0,
+      "per_domain": {
+        "english": {
+          "chars": 184,
+          "utf8_bytes": 184,
+          "token_count": 42,
+          "bytes_per_token": 4.381,
+          "tokens_per_char": 0.228,
+          "compression_ratio": 4.381,
+          "lossless_roundtrip": true
+        },
+        "hindi_devanagari": {
+          "chars": 161,
+          "utf8_bytes": 425,
+          "token_count": 425,
+          "bytes_per_token": 1.0,
+          "tokens_per_char": 2.64,
+          "compression_ratio": 1.0,
+          "lossless_roundtrip": true
+        },
+        "hinglish": {
+          "chars": 182,
+          "utf8_bytes": 182,
+          "token_count": 86,
+          "bytes_per_token": 2.116,
+          "tokens_per_char": 0.473,
+          "compression_ratio": 2.116,
+          "lossless_roundtrip": true
+        },
+        "python_code": {
+          "chars": 299,
+          "utf8_bytes": 299,
+          "token_count": 217,
+          "bytes_per_token": 1.378,
+          "tokens_per_char": 0.726,
+          "compression_ratio": 1.378,
+          "lossless_roundtrip": true
+        },
+        "web_js_html": {
+          "chars": 143,
+          "utf8_bytes": 143,
+          "token_count": 79,
+          "bytes_per_token": 1.81,
+          "tokens_per_char": 0.552,
+          "compression_ratio": 1.81,
+          "lossless_roundtrip": true
+        },
+        "math_symbolic": {
+          "chars": 91,
+          "utf8_bytes": 99,
+          "token_count": 83,
+          "bytes_per_token": 1.193,
+          "tokens_per_char": 0.912,
+          "compression_ratio": 1.193,
+          "lossless_roundtrip": true
+        }
+      },
+      "embedding_footprint_512d": {
+        "n_embd": 512,
+        "embedding_params": 1959936,
+        "weights_fp16_mb": 3.738,
+        "adamw_states_fp32_mb": 22.43
+      },
+      "embedding_footprint_768d": {
+        "n_embd": 768,
+        "embedding_params": 2939904,
+        "weights_fp16_mb": 5.607,
+        "adamw_states_fp32_mb": 33.645
+      }
+    },
+    {
+      "target_vocab_size": 8192,
+      "achieved_vocab_size": 3828,
+      "merges_learned": 3565,
+      "corpus_saturated_before_target": true,
+      "train_seconds": 0.9161,
+      "probe_encode_decode_ms": 3.858,
+      "overall_bytes_per_token": 1.429,
+      "roundtrip_pass_rate": 1.0,
+      "per_domain": {
+        "english": {
+          "chars": 184,
+          "utf8_bytes": 184,
+          "token_count": 42,
+          "bytes_per_token": 4.381,
+          "tokens_per_char": 0.228,
+          "compression_ratio": 4.381,
+          "lossless_roundtrip": true
+        },
+        "hindi_devanagari": {
+          "chars": 161,
+          "utf8_bytes": 425,
+          "token_count": 425,
+          "bytes_per_token": 1.0,
+          "tokens_per_char": 2.64,
+          "compression_ratio": 1.0,
+          "lossless_roundtrip": true
+        },
+        "hinglish": {
+          "chars": 182,
+          "utf8_bytes": 182,
+          "token_count": 86,
+          "bytes_per_token": 2.116,
+          "tokens_per_char": 0.473,
+          "compression_ratio": 2.116,
+          "lossless_roundtrip": true
+        },
+        "python_code": {
+          "chars": 299,
+          "utf8_bytes": 299,
+          "token_count": 217,
+          "bytes_per_token": 1.378,
+          "tokens_per_char": 0.726,
+          "compression_ratio": 1.378,
+          "lossless_roundtrip": true
+        },
+        "web_js_html": {
+          "chars": 143,
+          "utf8_bytes": 143,
+          "token_count": 79,
+          "bytes_per_token": 1.81,
+          "tokens_per_char": 0.552,
+          "compression_ratio": 1.81,
+          "lossless_roundtrip": true
+        },
+        "math_symbolic": {
+          "chars": 91,
+          "utf8_bytes": 99,
+          "token_count": 83,
+          "bytes_per_token": 1.193,
+          "tokens_per_char": 0.912,
+          "compression_ratio": 1.193,
+          "lossless_roundtrip": true
+        }
+      },
+      "embedding_footprint_512d": {
+        "n_embd": 512,
+        "embedding_params": 1959936,
+        "weights_fp16_mb": 3.738,
+        "adamw_states_fp32_mb": 22.43
+      },
+      "embedding_footprint_768d": {
+        "n_embd": 768,
+        "embedding_params": 2939904,
+        "weights_fp16_mb": 5.607,
+        "adamw_states_fp32_mb": 33.645
+      }
+    },
+    {
+      "target_vocab_size": 16384,
+      "achieved_vocab_size": 3828,
+      "merges_learned": 3565,
+      "corpus_saturated_before_target": true,
+      "train_seconds": 0.8466,
+      "probe_encode_decode_ms": 2.685,
+      "overall_bytes_per_token": 1.429,
+      "roundtrip_pass_rate": 1.0,
+      "per_domain": {
+        "english": {
+          "chars": 184,
+          "utf8_bytes": 184,
+          "token_count": 42,
+          "bytes_per_token": 4.381,
+          "tokens_per_char": 0.228,
+          "compression_ratio": 4.381,
+          "lossless_roundtrip": true
+        },
+        "hindi_devanagari": {
+          "chars": 161,
+          "utf8_bytes": 425,
+          "token_count": 425,
+          "bytes_per_token": 1.0,
+          "tokens_per_char": 2.64,
+          "compression_ratio": 1.0,
+          "lossless_roundtrip": true
+        },
+        "hinglish": {
+          "chars": 182,
+          "utf8_bytes": 182,
+          "token_count": 86,
+          "bytes_per_token": 2.116,
+          "tokens_per_char": 0.473,
+          "compression_ratio": 2.116,
+          "lossless_roundtrip": true
+        },
+        "python_code": {
+          "chars": 299,
+          "utf8_bytes": 299,
+          "token_count": 217,
+          "bytes_per_token": 1.378,
+          "tokens_per_char": 0.726,
+          "compression_ratio": 1.378,
+          "lossless_roundtrip": true
+        },
+        "web_js_html": {
+          "chars": 143,
+          "utf8_bytes": 143,
+          "token_count": 79,
+          "bytes_per_token": 1.81,
+          "tokens_per_char": 0.552,
+          "compression_ratio": 1.81,
+          "lossless_roundtrip": true
+        },
+        "math_symbolic": {
+          "chars": 91,
+          "utf8_bytes": 99,
+          "token_count": 83,
+          "bytes_per_token": 1.193,
+          "tokens_per_char": 0.912,
+          "compression_ratio": 1.193,
+          "lossless_roundtrip": true
+        }
+      },
+      "embedding_footprint_512d": {
+        "n_embd": 512,
+        "embedding_params": 1959936,
+        "weights_fp16_mb": 3.738,
+        "adamw_states_fp32_mb": 22.43
+      },
+      "embedding_footprint_768d": {
+        "n_embd": 768,
+        "embedding_params": 2939904,
+        "weights_fp16_mb": 5.607,
+        "adamw_states_fp32_mb": 33.645
+      }
+    },
+    {
+      "target_vocab_size": 32768,
+      "achieved_vocab_size": 3828,
+      "merges_learned": 3565,
+      "corpus_saturated_before_target": true,
+      "train_seconds": 0.7152,
+      "probe_encode_decode_ms": 8.258,
+      "overall_bytes_per_token": 1.429,
+      "roundtrip_pass_rate": 1.0,
+      "per_domain": {
+        "english": {
+          "chars": 184,
+          "utf8_bytes": 184,
+          "token_count": 42,
+          "bytes_per_token": 4.381,
+          "tokens_per_char": 0.228,
+          "compression_ratio": 4.381,
+          "lossless_roundtrip": true
+        },
+        "hindi_devanagari": {
+          "chars": 161,
+          "utf8_bytes": 425,
+          "token_count": 425,
+          "bytes_per_token": 1.0,
+          "tokens_per_char": 2.64,
+          "compression_ratio": 1.0,
+          "lossless_roundtrip": true
+        },
+        "hinglish": {
+          "chars": 182,
+          "utf8_bytes": 182,
+          "token_count": 86,
+          "bytes_per_token": 2.116,
+          "tokens_per_char": 0.473,
+          "compression_ratio": 2.116,
+          "lossless_roundtrip": true
+        },
+        "python_code": {
+          "chars": 299,
+          "utf8_bytes": 299,
+          "token_count": 217,
+          "bytes_per_token": 1.378,
+          "tokens_per_char": 0.726,
+          "compression_ratio": 1.378,
+          "lossless_roundtrip": true
+        },
+        "web_js_html": {
+          "chars": 143,
+          "utf8_bytes": 143,
+          "token_count": 79,
+          "bytes_per_token": 1.81,
+          "tokens_per_char": 0.552,
+          "compression_ratio": 1.81,
+          "lossless_roundtrip": true
+        },
+        "math_symbolic": {
+          "chars": 91,
+          "utf8_bytes": 99,
+          "token_count": 83,
+          "bytes_per_token": 1.193,
+          "tokens_per_char": 0.912,
+          "compression_ratio": 1.193,
+          "lossless_roundtrip": true
+        }
+      },
+      "embedding_footprint_512d": {
+        "n_embd": 512,
+        "embedding_params": 1959936,
+        "weights_fp16_mb": 3.738,
+        "adamw_states_fp32_mb": 22.43
+      },
+      "embedding_footprint_768d": {
+        "n_embd": 768,
+        "embedding_params": 2939904,
+        "weights_fp16_mb": 5.607,
+        "adamw_states_fp32_mb": 33.645
+      }
+    }
+  ],
+  "frozen_legacy_chat_tokenizer": {
+    "artifact_path": "models/chat/tokenizer.json",
+    "note": "Frozen legacy Phase 2.x 512-vocab chat artifact preserved for Stage 2 compatibility.",
+    "vocab_size": 512,
+    "pretokenize_mode": "none",
+    "total_utf8_bytes": 1332,
+    "total_tokens": 1064,
+    "overall_bytes_per_token": 1.252,
+    "roundtrip_pass_rate": 1.0,
+    "per_domain": {
+      "english": {
+        "chars": 184,
+        "utf8_bytes": 184,
+        "token_count": 92,
+        "bytes_per_token": 2.0,
+        "tokens_per_char": 0.5,
+        "compression_ratio": 2.0,
+        "lossless_roundtrip": true
+      },
+      "hindi_devanagari": {
+        "chars": 161,
+        "utf8_bytes": 425,
+        "token_count": 424,
+        "bytes_per_token": 1.002,
+        "tokens_per_char": 2.634,
+        "compression_ratio": 1.002,
+        "lossless_roundtrip": true
+      },
+      "hinglish": {
+        "chars": 182,
+        "utf8_bytes": 182,
+        "token_count": 114,
+        "bytes_per_token": 1.596,
+        "tokens_per_char": 0.626,
+        "compression_ratio": 1.596,
+        "lossless_roundtrip": true
+      },
+      "python_code": {
+        "chars": 299,
+        "utf8_bytes": 299,
+        "token_count": 248,
+        "bytes_per_token": 1.206,
+        "tokens_per_char": 0.829,
+        "compression_ratio": 1.206,
+        "lossless_roundtrip": true
+      },
+      "web_js_html": {
+        "chars": 143,
+        "utf8_bytes": 143,
+        "token_count": 97,
+        "bytes_per_token": 1.474,
+        "tokens_per_char": 0.678,
+        "compression_ratio": 1.474,
+        "lossless_roundtrip": true
+      },
+      "math_symbolic": {
+        "chars": 91,
+        "utf8_bytes": 99,
+        "token_count": 89,
+        "bytes_per_token": 1.112,
+        "tokens_per_char": 0.978,
+        "compression_ratio": 1.112,
+        "lossless_roundtrip": true
+      }
+    }
+  },
+  "engineering_findings": [
+    "512 tokens leaves ~249 merges after 7 special tokens and 256 raw bytes; UTF-8 Devanagari (3 bytes/char) and code operators degrade toward raw byte encoding.",
+    "Expanding target_vocab_size past what genuine corpus unique word/byte-pair frequencies support saturates naturally without inventing fake tokens.",
+    "8,192 vocab is well balanced for Phase 3 Stage A T4 pretraining (4.19M embedding params at 512d); 16,384-32,768 becomes optimal once multi-million-token multilingual/code raw corpora are approved."
+  ]
+}

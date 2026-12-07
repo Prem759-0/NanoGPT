@@ -1,8 +1,10 @@
-# Moon AI — Teacher–Student Distillation Architecture
-### Sovereign Random Initialization with Teacher-Guided Demonstrations
+# Moon AI — Teacher–Student Distillation Architecture (HISTORICAL / QUARANTINED)
+
+> [!WARNING]
+> **QUARANTINED HISTORICAL DOCUMENT (NON-PRODUCTION):** The `TEACHER_STUDENT_RANDOM_INIT` (Policy B) distillation workflow described below is **superseded and prohibited** for active production training under `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` (`core/policy.py`). See `docs/MOON_AI_STAGE_SEPARATION.md` for the active Stage A–E sovereign learning architecture.
 
 **Architect:** Prem Gaikwad (India 🇮🇳)  
-**Ownership Policy:** `TEACHER_STUDENT_RANDOM_INIT`  
+**Historical Superseded Policy:** `TEACHER_STUDENT_RANDOM_INIT` (Quarantined Archive)  
 **Strategy:** Policy B — Teacher-Student Learning  
 **Date:** November 2026
 

@@ -252,11 +252,11 @@ Moon AI is designed for affordable, practical execution on commodity and cloud i
 | :--- | :--- | :--- |
 | **Local Windows Laptop (CPU / 16GB RAM)** | Unit tests (221 suites), frontend build, schema validation, document processing, mock runs. | **\$0.00** |
 | **Google Colab Free (1x NVIDIA T4 16GB)** | Moon Chat Pilot (25.7M) training, Baseline (86.1M) training, Image pilot inference. | **\$0.00** |
-| **Google Colab Pro ($10/mo, L4 24GB / A100 40GB)** | 124M-350M student training, Moon Image SFT training, short video clip synthesis. | **\$10.00 / mo** |
-| **Kimi K3.1 Pro Teacher API Distillation** | Synthesizing 10,000 verified demonstrations across all 10 curriculum domains. | **~$37.50 USD total** |
+| **Google Colab Pro ($10/mo, L4 24GB / A100 40GB)** | 86M-350M Stage A pretraining, SFT, Moon Image SFT, short video clip synthesis. | **\$10.00 / mo** |
+| **Teacher API Distillation (PROHIBITED / QUARANTINED)** | Disabled under active `STRICT_SOVEREIGN_RANDOM_INIT_ONLY`; active corpora require verified open/sovereign sources. | **\$0.00 (Disallowed)** |
 
 > [!NOTE]
-> **Why 3T Teacher Weights Cannot Run on a 16GB GPU**: A foundation model of the scale of Kimi K3.1 Pro requires 350 GB to 1.5 TB of memory. API distillation is mathematically and financially the optimal strategy for sovereign training.
+> **Active Sovereign Compute Reality**: Moon AI prohibits external teacher distillation (`core/policy.py`). Competent scratch pretraining requires multi-hundred-million to billion-token verified raw corpora (`docs/MOON_AI_STAGE_SEPARATION.md`), not small synthetic distillation sets.
 
 ---
 
@@ -265,31 +265,35 @@ Moon AI is designed for affordable, practical execution on commodity and cloud i
 ```
 NanoGPT/
 ├── core/                        # Central policy, user memory, learning lifecycle, and multimodal engines
-│   ├── policy.py                # Policy B (TEACHER_STUDENT_RANDOM_INIT) & invariant definitions
+│   ├── policy.py                # STRICT_SOVEREIGN_RANDOM_INIT_ONLY & AUTHORIZED_BY_PREM execution gate
 │   ├── memory/                  # User memory manager (GDPR-compliant, isolated from training)
 │   ├── learning_lifecycle/      # Staged learning progression (no live updates)
 │   └── multimodal/              # Multimodal capability registry & Moon Core orchestrator
-├── teacher/                     # Teacher distillation engine (Kimi K3.1 Pro integration)
+├── teacher/                     # QUARANTINED LEGACY ARCHIVE (disabled under strict sovereign policy)
 │   ├── config/                  # Provider configs (disabled-by-default external calls)
-│   ├── providers/               # BaseTeacherProvider, KimiProvider, MockTeacherProvider
-│   ├── schemas/                 # TeacherExample dataclass (15 metadata fields, 10 domains)
+│   ├── providers/               # Legacy quarantined provider classes (rejected in production)
+│   ├── schemas/                 # Legacy curriculum taxonomy schemas
 │   ├── validation/              # PII, injection, duplicate, quality, and leakage filters
-│   ├── cost_tracking/           # Token & USD cost tracking
-│   └── generation/              # DemonstrationGenerator
+│   ├── cost_tracking/           # Historical token & USD cost tracking
+│   └── generation/              # Historical quarantined tooling
 ├── evaluation/                  # Independent evaluation and model promotion
 │   ├── benchmarks/              # 12-category blind benchmark suite
-│   ├── teacher_student_eval.py  # Evaluator and PromotionGate with rollback
+│   ├── intelligence/            # Phase 3.0 sandbox-executed & deterministic capability verifiers
+│   ├── teacher_student_eval.py  # Independent Evaluator and PromotionGate with rollback
 │   └── security/                # Ed25519 cryptographic attestation engines
 ├── training/                    # Sovereign model training pipelines
-│   └── chat/                    # Moon Chat dataset, config, hardware validation, training loop
+│   ├── pretrain/                # Stage A scratch-only raw-text pretraining & sequence packing
+│   └── chat/                    # Stage B SFT dataset, config, hardware validation, training loop
 │       ├── config.yaml          # Model architecture & T4 budget
 │       ├── dataset.py           # Multi-window chunking & SFT assistant-only loss masking
 │       ├── readiness_gate.py    # Strict scale & provenance gate (requires >= 500 records)
 │       ├── train.py             # Random Gaussian scratch training with exposure metrics
 │       └── validate_hardware.py # Parameter sizing & empirical CUDA GPU benchmark
 ├── datasets/                    # Curated manifests, tokenizers, and audit engines
-│   ├── manifests/               # chat_train.jsonl, chat_val.jsonl, chat_test.jsonl
-│   └── chat/                    # Sovereign tokenizer & corpus definitions
+│   ├── pretrain/                # Stage A raw-text candidate staging vs approved split pipeline
+│   ├── readiness/               # Unified multi-stage honest readiness reporting
+│   ├── manifests/               # Approved manifests (`prod_chat_*.jsonl` vs quarantined/dev)
+│   └── chat/                    # Train-only Sovereign BPE tokenizer & truth audit engines
 ├── models/                      # Model architectures, registries, and checkpoints
 │   ├── registry.json            # Machine-readable capability registry
 │   └── checkpoints/             # Isolated candidate and production checkpoints
@@ -372,18 +376,18 @@ python training/chat/train.py --smoke-test
 └──────────────┬────────────────┘
                │
 ┌──────────────▼────────────────┐
-│ Stage 2.1.3                   │  Policy B Migration (TEACHER_STUDENT_RANDOM_INIT), Kimi K3.1 Pro Provider,
-│ [COMPLETED]                   │  Teacher Data Factory, 12-Category Benchmark, Multimodal Orchestrator
+│ Stage 2.1.3 (HISTORICAL)      │  Quarantined Policy B archival scaffolding; superseded and disabled by
+│ [QUARANTINED / SUPERSEDED]    │  STRICT_SOVEREIGN_RANDOM_INIT_ONLY in Phase 2.6+.
 └──────────────┬────────────────┘
                │
 ┌──────────────▼────────────────┐
-│ Stage 2.1.4                   │  Teacher Demonstration Generation (500+ records, 100k+ tokens),
-│ [NEXT STAGE]                  │  Readiness Gate Transition to READY_FOR_PILOT, Live Colab T4 Training
+│ Phase 2.6 - 2.9               │  Strict Sovereign Lock (`AUTHORIZED_BY_PREM = False`), Ed25519 Provenance,
+│ [COMPLETED]                   │  Truth Audit Separation (`DATA_INSUFFICIENT`), Docker/Clerk/HF Deployment Gate
 └──────────────┬────────────────┘
                │
 ┌──────────────▼────────────────┐
-│ Stage 2.2 - 2.3               │  Moon Code Pilot Training, Moon Image (23.7M Diffusion) Training,
-│ [FUTURE]                      │  Moon Video (17.0M Spatiotemporal) Preview, Automated Document Engine
+│ Phase 3.0+ (CURRENT)          │  Train-only Sovereign BPE, Stage A Raw-Text Pretraining Pipeline,
+│ [IN PROGRESS]                 │  Sandbox Intelligence Evals, Honest Multi-Stage Readiness & Corpus Scaling
 └───────────────────────────────┘
 ```
 

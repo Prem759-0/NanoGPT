@@ -1,0 +1,161 @@
+{
+  "schema_version": "moon_phase3_honest_readiness_v1",
+  "generated_at_utc": "2026-12-07T19:16:43.402358+00:00",
+  "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
+  "owner_authorization": {
+    "authorized_by_prem": false,
+    "production_training_locked": true
+  },
+  "capability_assessment": {
+    "current_model_capability": "UNTRAINED_NOT_READY",
+    "infrastructure_status": "ENGINEERING_FOUNDATION_READY",
+    "production_models_ready": false,
+    "pilot_vs_frontier_distinction": "Passing Stage B pilot minimums (500 records / 100,000 supervised tokens) validates pipeline engineering and loss mechanics only. Competent sovereign language understanding requires Stage A raw-text pretraining at ~500,000,000+ curated tokens before Stage B instruction SFT."
+  },
+  "stage_a_pretraining": {
+    "status": "PRETRAIN_DATA_INSUFFICIENT",
+    "approved_documents": 0,
+    "pending_review_documents": 0,
+    "rejected_documents": 0,
+    "approved_utf8_bytes": 0,
+    "approved_tokens": null,
+    "split_distribution": {
+      "train": {
+        "documents": 0,
+        "utf8_bytes": 0,
+        "tokens": null
+      },
+      "val": {
+        "documents": 0,
+        "utf8_bytes": 0,
+        "tokens": null
+      },
+      "test": {
+        "documents": 0,
+        "utf8_bytes": 0,
+        "tokens": null
+      }
+    },
+    "document_level_cross_split_leakage": 0,
+    "near_duplicates_detected": 0,
+    "license_distribution": {},
+    "provenance_completeness_pct": 0.0,
+    "targets": {
+      "pilot_min_docs": 1000,
+      "pilot_min_tokens": 5000000,
+      "meaningful_base_chinchilla_tokens": 500000000
+    }
+  },
+  "stage_b_chat_sft": {
+    "status": "DATASET_NOT_READY",
+    "approved_genuine_records": 22,
+    "pending_review_records": 20,
+    "rejected_records": 0,
+    "total_chatml_tokens": 9445,
+    "assistant_supervised_tokens": 7199,
+    "split_distribution": {
+      "train": 18,
+      "val": 2,
+      "test": 2
+    },
+    "excluded_deterministic_templates": 1100,
+    "cross_split_leakage_events": 0,
+    "pilot_targets_preserved": {
+      "min_total_records": 500,
+      "min_train_records": 400,
+      "min_val_records": 50,
+      "min_test_records": 50,
+      "min_supervised_tokens": 100000,
+      "min_total_tokens": 100000
+    },
+    "shortfall": {
+      "qualifying_records_shortfall": 478,
+      "train_records_shortfall": 382,
+      "val_records_shortfall": 48,
+      "test_records_shortfall": 48,
+      "supervised_tokens_shortfall": 92801,
+      "total_chatml_tokens_shortfall": 90555
+    }
+  },
+  "stage_c_coding": {
+    "status": "CODE_DATA_INSUFFICIENT",
+    "genuine_train_records": 0,
+    "genuine_val_records": 0,
+    "quarantined_synthetic_dev_records": 3
+  },
+  "tokenizer_status": {
+    "build_chat_dataset_leakage_fixed": true,
+    "train_only_fit_enforced": true,
+    "legacy_chat_tokenizer_artifact": {
+      "path": "models/chat/tokenizer.json",
+      "vocab_size": 512,
+      "status": "FROZEN_PHASE2_COMPAT_ARTIFACT_DO_NOT_USE_FOR_FRONTIER_SCALE"
+    },
+    "pretrain_tokenizer_config": {
+      "tokenizer_path": "models/pretrain/tokenizer.json",
+      "vocab_size": 8192,
+      "pretokenize_mode": "unicode_chunk_v1",
+      "fit_split_only": "train"
+    },
+    "pretrain_tokenizer_artifact_present": false,
+    "benchmark_summary": {
+      "report_path": "data/reports/tokenizer_benchmark_report.json",
+      "scales_evaluated": [
+        512,
+        2048,
+        4096,
+        8192,
+        16384,
+        32768
+      ],
+      "findings": [
+        "512 tokens leaves ~249 merges after 7 special tokens and 256 raw bytes; UTF-8 Devanagari (3 bytes/char) and code operators degrade toward raw byte encoding.",
+        "Expanding target_vocab_size past what genuine corpus unique word/byte-pair frequencies support saturates naturally without inventing fake tokens.",
+        "8,192 vocab is well balanced for Phase 3 Stage A T4 pretraining (4.19M embedding params at 512d); 16,384-32,768 becomes optimal once multi-million-token multilingual/code raw corpora are approved."
+      ]
+    }
+  },
+  "model_and_compute_estimates": {
+    "stage_a_pilot_model": {
+      "name": "moon-pretrain-pilot-30m",
+      "init_from": "scratch",
+      "initialization": "random_gaussian_scratch",
+      "n_layer": 8,
+      "n_head": 8,
+      "n_embd": 512,
+      "block_size": 1024,
+      "vocab_size": 8192,
+      "dropout": 0.0,
+      "bias": false,
+      "weight_tying": true
+    },
+    "compute_and_vram": {
+      "exact_parameters": 29893120,
+      "non_positional_parameters": 29368832,
+      "embedding_parameters": 4194304,
+      "embedding_share_pct": 14.03,
+      "weights_fp16_mb": 57.02,
+      "gradients_fp16_mb": 57.02,
+      "adamw_fp32_mb": 342.1,
+      "activations_mb": 896.0,
+      "estimated_peak_vram_mb": 1952.13,
+      "t4_16gb_fits": true,
+      "tokens_per_optimizer_step": 32768,
+      "configured_total_tokens_seen": 32768000,
+      "flops_per_token_6N": 176212992,
+      "chinchilla_optimal_tokens_20N": 597862400,
+      "chinchilla_compute_hours_estimate": {
+        "colab_t4_fp16": 1.5,
+        "l4_24gb_fp16": 0.81,
+        "a100_40gb_bf16": 0.31
+      },
+      "configured_run_hours_estimate_t4": 0.082
+    }
+  },
+  "blockers": [
+    "Stage A raw-text pretraining approved corpus: 0 docs (0 bytes) vs pilot target 1000 docs / 5,000,000 tokens.",
+    "Stage B genuine SFT chat corpus: 22 records / 7,199 supervised tokens vs pilot floor 500 records / 100,000 supervised tokens.",
+    "Stage C coding genuine corpus: 0 genuine records (synthetic dev fixtures 3 quarantined from production).",
+    "Authorization lock: core.policy.AUTHORIZED_BY_PREM is False; live optimization & production checkpointing locked."
+  ]
+}

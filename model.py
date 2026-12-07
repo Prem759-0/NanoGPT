@@ -49,7 +49,7 @@ class CausalSelfAttention(nn.Module):
             self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size))
                                         .view(1, 1, config.block_size, config.block_size))
 
-    def forward(self, x):
+    def forward(self, x, attn_mask=None):
         B, T, C = x.size() # batch size, sequence length, embedding dimensionality (n_embd)
 
         # calculate query, key, values for all heads in batch and move head forward to be the batch dim
@@ -60,12 +60,21 @@ class CausalSelfAttention(nn.Module):
 
         # causal self-attention; Self-attend: (B, nh, T, hs) x (B, nh, hs, T) -> (B, nh, T, T)
         if self.flash:
-            # efficient attention using Flash Attention CUDA kernels
-            y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=self.dropout if self.training else 0, is_causal=True)
+            if attn_mask is not None:
+                # Explicit causal + document-boundary / padding keep mask
+                y = torch.nn.functional.scaled_dot_product_attention(
+                    q, k, v, attn_mask=attn_mask, dropout_p=self.dropout if self.training else 0, is_causal=False
+                )
+            else:
+                # efficient attention using Flash Attention CUDA kernels
+                y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=self.dropout if self.training else 0, is_causal=True)
         else:
             # manual implementation of attention
             att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(k.size(-1)))
-            att = att.masked_fill(self.bias[:,:,:T,:T] == 0, float('-inf'))
+            if attn_mask is not None:
+                att = att.masked_fill(~attn_mask, float('-inf'))
+            else:
+                att = att.masked_fill(self.bias[:,:,:T,:T] == 0, float('-inf'))
             att = F.softmax(att, dim=-1)
             att = self.attn_dropout(att)
             y = att @ v # (B, nh, T, T) x (B, nh, T, hs) -> (B, nh, T, hs)
@@ -100,8 +109,8 @@ class Block(nn.Module):
         self.ln_2 = LayerNorm(config.n_embd, bias=config.bias)
         self.mlp = MLP(config)
 
-    def forward(self, x):
-        x = x + self.attn(self.ln_1(x))
+    def forward(self, x, attn_mask=None):
+        x = x + self.attn(self.ln_1(x), attn_mask=attn_mask)
         x = x + self.mlp(self.ln_2(x))
         return x
 
@@ -171,18 +180,39 @@ class GPT(nn.Module):
         elif isinstance(module, nn.Embedding):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
-    def forward(self, idx, targets=None):
+    @staticmethod
+    def build_document_causal_mask(doc_ids: torch.Tensor) -> torch.Tensor:
+        """
+        Builds a (B, 1, T, T) boolean keep-mask combining strict causality (j <= i),
+        packed document-boundary isolation (doc_ids[:, j] == doc_ids[:, i]), and safe
+        diagonal self-attention on pad tokens (doc_ids == -1) so softmax never yields NaN.
+        """
+        b, t = doc_ids.size()
+        device = doc_ids.device
+        causal = torch.tril(torch.ones((t, t), dtype=torch.bool, device=device)).view(1, 1, t, t)
+        valid = doc_ids >= 0
+        same_doc = (doc_ids.unsqueeze(2) == doc_ids.unsqueeze(1)) & valid.unsqueeze(2) & valid.unsqueeze(1)
+        mask = causal & same_doc.unsqueeze(1)
+        eye = torch.eye(t, dtype=torch.bool, device=device).view(1, 1, t, t)
+        pad_rows = (~valid).view(b, 1, t, 1)
+        return mask | (pad_rows & eye)
+
+    def forward(self, idx, targets=None, attn_mask=None, doc_ids=None):
         device = idx.device
         b, t = idx.size()
         assert t <= self.config.block_size, f"Cannot forward sequence of length {t}, block size is only {self.config.block_size}"
         pos = torch.arange(0, t, dtype=torch.long, device=device) # shape (t)
+
+        effective_mask = attn_mask
+        if effective_mask is None and doc_ids is not None:
+            effective_mask = self.build_document_causal_mask(doc_ids)
 
         # forward the GPT model itself
         tok_emb = self.transformer.wte(idx) # token embeddings of shape (b, t, n_embd)
         pos_emb = self.transformer.wpe(pos) # position embeddings of shape (t, n_embd)
         x = self.transformer.drop(tok_emb + pos_emb)
         for block in self.transformer.h:
-            x = block(x)
+            x = block(x, attn_mask=effective_mask)
         x = self.transformer.ln_f(x)
 
         if targets is not None:

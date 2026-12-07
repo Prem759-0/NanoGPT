@@ -125,6 +125,8 @@ FORBIDDEN_DIR_PREFIXES: Tuple[str, ...] = (
     "models/higgsfield_3d/",
     "datasets/quarantine/",
     "datasets/staging/",
+    "datasets/pretrain/staging/",
+    "datasets/pretrain/manifests/",
     "datasets/development/",
     "datasets/sources/raw_cache/",
 )

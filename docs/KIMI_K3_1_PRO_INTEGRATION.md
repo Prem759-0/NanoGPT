@@ -1,8 +1,10 @@
-# Moon AI — Kimi K3.1 Pro Teacher Integration Guide
-### Provider Abstraction, Credential Management & Weights Tracking
+# Moon AI — Kimi K3.1 Pro Teacher Integration Guide (HISTORICAL / QUARANTINED)
+
+> [!WARNING]
+> **QUARANTINED HISTORICAL DOCUMENT (NON-PRODUCTION):** This document describes legacy `TEACHER_STUDENT_RANDOM_INIT` (Policy B) integration which is **superseded, disabled, and prohibited** under Moon AI's active `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` policy (`core/policy.py`). Retained strictly for historical audit traceability.
 
 **Architect:** Prem Gaikwad (India 🇮🇳)  
-**Ownership Policy:** `TEACHER_STUDENT_RANDOM_INIT`  
+**Historical Superseded Policy:** `TEACHER_STUDENT_RANDOM_INIT` (Quarantined)  
 **Teacher Model:** Kimi K3.1 Pro (Moonshot AI)  
 **Date:** November 2026
 

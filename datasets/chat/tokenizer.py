@@ -10,9 +10,13 @@ Byte-level fallback ensures 100% vocabulary coverage with zero <unk> tokens.
 Supports ChatML formatting and fine-grained assistant-only loss masking.
 """
 
+import heapq
+import hashlib
 import json
 import os
-from typing import List, Dict, Tuple, Optional, Any
+import re
+from collections import Counter, defaultdict
+from typing import List, Dict, Tuple, Optional, Any, Iterable
 
 SPECIAL_TOKENS = [
     "<|endoftext|>",
@@ -24,23 +28,56 @@ SPECIAL_TOKENS = [
     "<|assistant|>",
 ]
 
+# Lossless UTF-8 pre-tokenization pattern: every code point matches cleanly so
+# "".join(PRETOKENIZE_RE.findall(text)) == text. Separates contractions, English/Latin words,
+# Devanagari (Hindi) runs, 1-3 digit chunks, code/whitespace runs, and punctuation/emoji.
+PRETOKENIZE_RE = re.compile(
+    r"'(?:[sdmt]|ll|ve|re)"
+    r"| ?[\u0900-\u097F]+"
+    r"| ?[A-Za-z\u00C0-\u024F]+"
+    r"| ?\d{1,3}"
+    r"|\r?\n+"
+    r"|[ \t]+"
+    r"| ?[^\sA-Za-z\u00C0-\u024F0-9\u0900-\u097F]+"
+    r"|\s+",
+    flags=re.UNICODE,
+)
+
+
+def pretokenize_text(text: str) -> List[str]:
+    """Splits text into lossless pre-token chunks; concatenation reconstructs text bit-for-bit."""
+    if not text:
+        return []
+    return PRETOKENIZE_RE.findall(text)
+
+
 class SovereignTokenizer:
     """
     Byte-Level Pair Encoding (BPE) tokenizer trained purely from scratch.
     Guarantees sovereign independence:
     - Base alphabet: 256 byte values (0-255).
     - Special tokens: chat delimiters (<|im_start|>, <|im_end|>, etc.).
-    - Merges: trained iteratively from corpus frequency statistics.
+    - Merges: trained deterministically via frequency-weighted byte pairs.
     """
 
-    def __init__(self, vocab: Optional[Dict[str, int]] = None, merges: Optional[List[Tuple[int, int]]] = None):
+    def __init__(
+        self,
+        vocab: Optional[Dict[str, int]] = None,
+        merges: Optional[List[Tuple[int, int]]] = None,
+        pretokenize_mode: Optional[str] = None,
+        training_metadata: Optional[Dict[str, Any]] = None,
+    ):
         self.special_tokens = list(SPECIAL_TOKENS)
         self.special_to_id = {tok: idx for idx, tok in enumerate(self.special_tokens)}
         self.id_to_special = {idx: tok for idx, tok in enumerate(self.special_tokens)}
 
         self.byte_offset = len(self.special_tokens)
         self._encode_cache: Dict[str, List[int]] = {}
+        self._chunk_cache: Dict[str, List[int]] = {}
         self._max_encode_cache_size = 4096
+        self._max_chunk_cache_size = 32768
+        self.pretokenize_mode = pretokenize_mode or ("none" if vocab is not None else "unicode_chunk_v1")
+        self.training_metadata: Dict[str, Any] = dict(training_metadata or {})
         # Token IDs:
         # 0 .. len(SPECIAL_TOKENS)-1: special tokens
         # len(SPECIAL_TOKENS) .. len(SPECIAL_TOKENS)+255: raw bytes 0..255
@@ -62,6 +99,7 @@ class SovereignTokenizer:
         self.vocab.clear()
         self.id_to_token.clear()
         self._encode_cache.clear()
+        self._chunk_cache.clear()
         # Add special tokens
         for idx, tok in enumerate(self.special_tokens):
             self.vocab[tok] = idx
@@ -78,64 +116,236 @@ class SovereignTokenizer:
     def vocab_size(self) -> int:
         return len(self.vocab)
 
-    def train(self, texts: List[str], target_vocab_size: int = 512, min_frequency: int = 2):
+    def config_hash(self) -> str:
+        """Returns deterministic SHA-256 over vocab and merges for tokenizer-model symmetry checks."""
+        payload = json.dumps(
+            {
+                "special_tokens": self.special_tokens,
+                "vocab": self.vocab,
+                "merges": self.merges,
+                "pretokenize_mode": self.pretokenize_mode,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def train(
+        self,
+        texts: Iterable[str],
+        target_vocab_size: int = 512,
+        min_frequency: int = 2,
+        pretokenize: bool = False,
+        max_unique_chunks: int = 250000,
+        trained_on_split: str = "unspecified",
+    ) -> Dict[str, Any]:
         """
-        Trains byte-pair encoding merges on the provided corpus from scratch.
+        Trains deterministic byte-pair encoding merges on the provided corpus from scratch.
+        Set pretokenize=True (or call train_from_iterator) for scalable, memory-bounded BPE.
         """
+        return self.train_from_iterator(
+            texts,
+            target_vocab_size=target_vocab_size,
+            min_frequency=min_frequency,
+            pretokenize=pretokenize,
+            max_unique_chunks=max_unique_chunks,
+            trained_on_split=trained_on_split,
+        )
+
+    def train_from_iterator(
+        self,
+        text_iterator: Iterable[str],
+        target_vocab_size: int = 8192,
+        min_frequency: int = 2,
+        pretokenize: bool = True,
+        max_unique_chunks: int = 250000,
+        trained_on_split: str = "train_only",
+    ) -> Dict[str, Any]:
+        """
+        Streaming, memory-bounded BPE trainer using chunk frequency folding and incremental
+        inverted pair indexing with canonical deterministic tie-breaking.
+        """
+        if target_vocab_size < self.byte_offset + 256:
+            raise ValueError(
+                f"target_vocab_size ({target_vocab_size}) cannot be smaller than base alphabet ({self.byte_offset + 256})."
+            )
+
         self._init_base_vocab()
         self.merges.clear()
         self.bpe_ranks.clear()
         self._encode_cache.clear()
+        self._chunk_cache.clear()
+        self.pretokenize_mode = "unicode_chunk_v1" if pretokenize else "none"
 
-        # Convert each text to a list of byte token IDs
-        sequences: List[List[int]] = []
-        for text in texts:
+        chunk_counts: Counter[Tuple[int, ...]] = Counter()
+        total_texts = 0
+        total_bytes = 0
+
+        for text in text_iterator:
             if not text:
                 continue
-            raw_bytes = text.encode("utf-8")
-            sequences.append([self.byte_offset + b for b in raw_bytes])
+            total_texts += 1
+            raw_text_bytes = text.encode("utf-8")
+            total_bytes += len(raw_text_bytes)
+            chunks = pretokenize_text(text) if pretokenize else [text]
+            for ch in chunks:
+                b = ch.encode("utf-8")
+                if len(b) < 1:
+                    continue
+                seq = tuple(self.byte_offset + byte_val for byte_val in b)
+                chunk_counts[seq] += 1
+            # Bound memory during streaming ingestion by folding singleton rare chunks when cache exceeds limit
+            if max_unique_chunks > 0 and len(chunk_counts) > max_unique_chunks:
+                chunk_counts = Counter(
+                    {k: v for k, v in chunk_counts.items() if v >= max(2, min_frequency // 2)}
+                )
+
+        # Indexed structures for fast incremental BPE merges
+        seqs: List[List[int]] = []
+        weights: List[int] = []
+        for seq_tuple, cnt in sorted(chunk_counts.items()):
+            seqs.append(list(seq_tuple))
+            weights.append(cnt)
+
+        pair_counts: Dict[Tuple[int, int], int] = defaultdict(int)
+        pair_positions: Dict[Tuple[int, int], set] = defaultdict(set)
+        for idx, (seq, w) in enumerate(zip(seqs, weights)):
+            for pos in range(len(seq) - 1):
+                p = (seq[pos], seq[pos + 1])
+                pair_counts[p] += w
+                pair_positions[p].add(idx)
+
+        # Max-heap storing (-count, p0, p1) so canonical deterministic tie-break picks smallest pair IDs
+        heap: List[Tuple[int, int, int]] = [
+            (-cnt, p[0], p[1]) for p, cnt in pair_counts.items() if cnt >= min_frequency
+        ]
+        heapq.heapify(heap)
 
         current_vocab_size = len(self.vocab)
+        merges_performed = 0
 
-        while current_vocab_size < target_vocab_size:
-            # Count adjacent pairs across all sequences
-            pair_counts: Dict[Tuple[int, int], int] = {}
-            for seq in sequences:
-                for i in range(len(seq) - 1):
-                    pair = (seq[i], seq[i + 1])
-                    pair_counts[pair] = pair_counts.get(pair, 0) + 1
-
-            if not pair_counts:
+        while current_vocab_size < target_vocab_size and heap:
+            best_pair: Optional[Tuple[int, int]] = None
+            best_count = 0
+            while heap:
+                neg_cnt, p0, p1 = heapq.heappop(heap)
+                cnt = -neg_cnt
+                pair = (p0, p1)
+                actual = pair_counts.get(pair, 0)
+                if actual != cnt:
+                    if actual >= min_frequency:
+                        heapq.heappush(heap, (-actual, p0, p1))
+                    continue
+                if actual < min_frequency:
+                    continue
+                best_pair = pair
+                best_count = actual
                 break
 
-            best_pair, best_count = max(pair_counts.items(), key=lambda kv: kv[1])
-            if best_count < min_frequency:
+            if best_pair is None or best_count < min_frequency:
                 break
 
             new_token_id = current_vocab_size
             self.merges.append(best_pair)
             self.bpe_ranks[best_pair] = len(self.merges) - 1
 
-            # Construct token representation
             tok_repr = f"({self.id_to_token[best_pair[0]]}+{self.id_to_token[best_pair[1]]})"
             self.vocab[tok_repr] = new_token_id
             self.id_to_token[new_token_id] = tok_repr
             current_vocab_size += 1
+            merges_performed += 1
 
-            # Apply merge to all sequences
-            new_sequences: List[List[int]] = []
-            for seq in sequences:
-                i = 0
+            affected_indices = list(pair_positions.get(best_pair, ()))
+            touched_pairs: set = set()
+            p0, p1 = best_pair
+            for s_idx in affected_indices:
+                seq = seqs[s_idx]
+                w = weights[s_idx]
+                if len(seq) < 2:
+                    continue
+                # Decrement old pairs for this sequence cleanly
+                for pos in range(len(seq) - 1):
+                    op = (seq[pos], seq[pos + 1])
+                    pair_counts[op] -= w
+                    pair_positions[op].discard(s_idx)
+                    touched_pairs.add(op)
+                # Build merged sequence
                 new_seq: List[int] = []
-                while i < len(seq):
-                    if i < len(seq) - 1 and (seq[i], seq[i + 1]) == best_pair:
+                i = 0
+                n = len(seq)
+                while i < n:
+                    if i < n - 1 and seq[i] == p0 and seq[i + 1] == p1:
                         new_seq.append(new_token_id)
                         i += 2
                     else:
                         new_seq.append(seq[i])
                         i += 1
-                new_sequences.append(new_seq)
-            sequences = new_sequences
+                seqs[s_idx] = new_seq
+                # Increment new pairs
+                for pos in range(len(new_seq) - 1):
+                    np_pair = (new_seq[pos], new_seq[pos + 1])
+                    pair_counts[np_pair] += w
+                    pair_positions[np_pair].add(s_idx)
+                    touched_pairs.add(np_pair)
+
+            pair_counts[best_pair] = 0
+            pair_positions.pop(best_pair, None)
+
+            for tp in touched_pairs:
+                new_c = pair_counts.get(tp, 0)
+                if new_c >= min_frequency:
+                    heapq.heappush(heap, (-new_c, tp[0], tp[1]))
+                elif new_c <= 0:
+                    pair_counts.pop(tp, None)
+                    pair_positions.pop(tp, None)
+
+        self.training_metadata = {
+            "tokenizer_version": "2.0.0" if pretokenize else "1.0.0",
+            "pretokenize_mode": self.pretokenize_mode,
+            "trained_on_split": trained_on_split,
+            "target_vocab_size": target_vocab_size,
+            "achieved_vocab_size": self.vocab_size,
+            "merges_learned": merges_performed,
+            "min_frequency": min_frequency,
+            "tie_break_rule": "max_count_then_lowest_token_ids",
+            "total_texts_seen": total_texts,
+            "total_utf8_bytes": total_bytes,
+            "unique_chunks_indexed": len(seqs),
+            "config_hash": self.config_hash(),
+        }
+        return dict(self.training_metadata)
+
+    def _encode_byte_sequence_min_rank(self, tokens: List[int]) -> List[int]:
+        """Applies learned merges in canonical lowest-rank order."""
+        if not self.merges or len(tokens) < 2:
+            return tokens
+        byte_plus_256 = self.byte_offset + 256
+        bpe_ranks = self.bpe_ranks
+        while len(tokens) >= 2:
+            best_rank: Optional[int] = None
+            best_pair: Optional[Tuple[int, int]] = None
+            for i in range(len(tokens) - 1):
+                pair = (tokens[i], tokens[i + 1])
+                r = bpe_ranks.get(pair)
+                if r is not None and (best_rank is None or r < best_rank):
+                    best_rank = r
+                    best_pair = pair
+            if best_pair is None or best_rank is None:
+                break
+            mid = byte_plus_256 + best_rank
+            p0, p1 = best_pair
+            new_tokens: List[int] = []
+            i = 0
+            n = len(tokens)
+            while i < n:
+                if i < n - 1 and tokens[i] == p0 and tokens[i + 1] == p1:
+                    new_tokens.append(mid)
+                    i += 2
+                else:
+                    new_tokens.append(tokens[i])
+                    i += 1
+            tokens = new_tokens
+        return tokens
 
     def encode_text(self, text: str) -> List[int]:
         """Encodes raw text into token IDs using learned byte-level BPE merges."""
@@ -145,39 +355,49 @@ class SovereignTokenizer:
         if cached is not None:
             return list(cached)
 
-        raw_bytes = text.encode("utf-8")
-        tokens = [self.byte_offset + b for b in raw_bytes]
-
-        if not self.merges or len(tokens) < 2:
-            if len(text) <= 2048 and len(self._encode_cache) < self._max_encode_cache_size:
-                self._encode_cache[text] = list(tokens)
-            return tokens
-
-        # Rank-ordered merge pass guarantees bit-for-bit identical output to iterative min-rank scan
-        # because merge rank is strictly monotonic with newly created token IDs.
-        tset = set(tokens)
-        byte_plus_256 = self.byte_offset + 256
-        for rank, (p0, p1) in enumerate(self.merges):
-            if p0 not in tset or p1 not in tset:
-                continue
-            mid = byte_plus_256 + rank
-            new_tokens: List[int] = []
-            i = 0
-            n = len(tokens)
-            merged = False
-            while i < n:
-                if i < n - 1 and tokens[i] == p0 and tokens[i + 1] == p1:
-                    new_tokens.append(mid)
-                    i += 2
-                    merged = True
-                else:
-                    new_tokens.append(tokens[i])
-                    i += 1
-            if merged:
-                tokens = new_tokens
-                tset.add(mid)
-                if len(tokens) < 2:
-                    break
+        if self.pretokenize_mode != "none":
+            tokens: List[int] = []
+            for ch in pretokenize_text(text):
+                c_hit = self._chunk_cache.get(ch)
+                if c_hit is not None:
+                    tokens.extend(c_hit)
+                    continue
+                raw_bytes = ch.encode("utf-8")
+                seq = [self.byte_offset + b for b in raw_bytes]
+                encoded_chunk = self._encode_byte_sequence_min_rank(seq)
+                if len(ch) <= 128:
+                    if len(self._chunk_cache) >= self._max_chunk_cache_size:
+                        self._chunk_cache.clear()
+                    self._chunk_cache[ch] = list(encoded_chunk)
+                tokens.extend(encoded_chunk)
+        else:
+            raw_bytes = text.encode("utf-8")
+            tokens = [self.byte_offset + b for b in raw_bytes]
+            if self.merges and len(tokens) >= 2:
+                # Legacy unchunked rank-ordered scan guarantees bit-for-bit identity for v1.0.0 artifacts.
+                tset = set(tokens)
+                byte_plus_256 = self.byte_offset + 256
+                for rank, (p0, p1) in enumerate(self.merges):
+                    if p0 not in tset or p1 not in tset:
+                        continue
+                    mid = byte_plus_256 + rank
+                    new_tokens: List[int] = []
+                    i = 0
+                    n = len(tokens)
+                    merged = False
+                    while i < n:
+                        if i < n - 1 and tokens[i] == p0 and tokens[i + 1] == p1:
+                            new_tokens.append(mid)
+                            i += 2
+                            merged = True
+                        else:
+                            new_tokens.append(tokens[i])
+                            i += 1
+                    if merged:
+                        tokens = new_tokens
+                        tset.add(mid)
+                        if len(tokens) < 2:
+                            break
 
         if len(text) <= 2048:
             if len(self._encode_cache) >= self._max_encode_cache_size:
@@ -185,6 +405,43 @@ class SovereignTokenizer:
             self._encode_cache[text] = list(tokens)
 
         return tokens
+
+    def benchmark_efficiency(self, samples: Dict[str, str]) -> Dict[str, Any]:
+        """Measures compression ratio, bytes/token, tokens/char, and exact round-trip accuracy."""
+        per_domain: Dict[str, Dict[str, Any]] = {}
+        total_bytes = 0
+        total_tokens = 0
+        exact_roundtrips = 0
+
+        for domain, sample_text in samples.items():
+            raw_b = len(sample_text.encode("utf-8"))
+            ids = self.encode_text(sample_text)
+            dec = self.decode_tokens(ids)
+            roundtrip_ok = (dec == sample_text)
+            if roundtrip_ok:
+                exact_roundtrips += 1
+            n_tok = len(ids)
+            total_bytes += raw_b
+            total_tokens += n_tok
+            per_domain[domain] = {
+                "chars": len(sample_text),
+                "utf8_bytes": raw_b,
+                "token_count": n_tok,
+                "bytes_per_token": round(raw_b / max(1, n_tok), 3),
+                "tokens_per_char": round(n_tok / max(1, len(sample_text)), 3),
+                "compression_ratio": round(raw_b / max(1, n_tok), 3),
+                "lossless_roundtrip": roundtrip_ok,
+            }
+
+        return {
+            "vocab_size": self.vocab_size,
+            "pretokenize_mode": self.pretokenize_mode,
+            "total_utf8_bytes": total_bytes,
+            "total_tokens": total_tokens,
+            "overall_bytes_per_token": round(total_bytes / max(1, total_tokens), 3),
+            "roundtrip_pass_rate": round(exact_roundtrips / max(1, len(samples)), 4),
+            "per_domain": per_domain,
+        }
 
     def decode_tokens(self, tokens: List[int]) -> str:
         """Decodes token IDs back into UTF-8 text."""
@@ -299,23 +556,34 @@ class SovereignTokenizer:
         return tokens, loss_mask
 
     def save(self, filepath: str):
-        """Saves tokenizer state to JSON."""
+        """Saves tokenizer state and provenance metadata to JSON."""
         os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
+        meta = dict(self.training_metadata)
+        meta.setdefault("pretokenize_mode", self.pretokenize_mode)
+        meta["config_hash"] = self.config_hash()
         data = {
-            "version": "1.0.0",
+            "version": "2.0.0" if self.pretokenize_mode != "none" else "1.0.0",
             "type": "byte_level_bpe",
+            "pretokenize_mode": self.pretokenize_mode,
             "special_tokens": self.special_tokens,
             "vocab_size": self.vocab_size,
             "vocab": self.vocab,
-            "merges": self.merges
+            "merges": self.merges,
+            "training_metadata": meta,
         }
         with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+            json.dump(data, f, indent=2, ensure_ascii=False)
 
     @classmethod
     def load(cls, filepath: str) -> "SovereignTokenizer":
-        """Loads tokenizer state from JSON."""
+        """Loads tokenizer state from JSON (supports v1.0.0 legacy and v2.0.0 artifacts)."""
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-        tok = cls(vocab=data.get("vocab"), merges=data.get("merges"))
+        pretok_mode = data.get("pretokenize_mode") or data.get("training_metadata", {}).get("pretokenize_mode") or "none"
+        tok = cls(
+            vocab=data.get("vocab"),
+            merges=data.get("merges"),
+            pretokenize_mode=pretok_mode,
+            training_metadata=data.get("training_metadata"),
+        )
         return tok

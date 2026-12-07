@@ -1,7 +1,7 @@
 # Moon AI — Google Colab NVIDIA T4 Hardware Validation Runbook
 
 **Chief ML Systems Architect:** Prem Gaikwad (India 🇮🇳)  
-**Ownership Policy:** `TEACHER_STUDENT_RANDOM_INIT` (Policy B)  
+**Active Ownership Policy:** `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` (Legacy `TEACHER_STUDENT_RANDOM_INIT` superseded & prohibited)  
 **Active Branch:** `feature/stage-2-3-multimodal-ui-sandbox-and-accelerated-training`  
 **Execution Phase:** Phase 2.4.5 — Physical Hardware Benchmark & Validation  
 **Target Hardware:** Google Colab Free Tier — NVIDIA Tesla T4 GPU (16 GB GDDR6 VRAM, Turing Architecture, Compute Capability 7.5)  

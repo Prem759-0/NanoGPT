@@ -2,7 +2,7 @@
   "benchmark_version": "1.0.0",
   "name": "Moon AI Blind Independent Evaluation Suite",
   "architect": "Prem Gaikwad (India 🇮🇳)",
-  "ownership_policy": "TEACHER_STUDENT_RANDOM_INIT",
+  "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "notes": "Strictly isolated from training manifests. Zero training leakage permitted.",
   "categories": [
     {

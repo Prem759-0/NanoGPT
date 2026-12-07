@@ -3,7 +3,7 @@ evaluation/chat/evaluate_pilot.py
 Sovereign Evaluation Engine for Moon AI Pilot Checkpoints (moon-chat-v0).
 
 Chief ML Systems Architect: Prem Gaikwad (India 🇮🇳)
-Ownership Policy: TEACHER_STUDENT_RANDOM_INIT (Policy B)
+Ownership Policy: STRICT_SOVEREIGN_RANDOM_INIT_ONLY (Zero teacher weights/demonstrations)
 
 Evaluates pilot checkpoints on:
 1. Blind test split (expanded_chat_test.jsonl) with assistant-masked cross-entropy loss and perplexity.

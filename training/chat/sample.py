@@ -1,7 +1,7 @@
 """
 Moon AI — Sovereign Chat Generation and Sampling Engine
 Chief ML Systems Architect: Prem Gaikwad (India 🇮🇳)
-Ownership Policy: TEACHER_STUDENT_RANDOM_INIT (Policy B)
+Ownership Policy: STRICT_SOVEREIGN_RANDOM_INIT_ONLY (Legacy Policy B quarantined)
 
 Loads a trained Moon Chat checkpoint, initializes the model architecture,
 and runs text generation with configurable temperature, top-k filtering, and diagnostics.

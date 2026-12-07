@@ -1,10 +1,15 @@
-# Moon AI — Hardware & Cost Planning Blueprint
-### Practical, Phased Infrastructure Sizing for Student Training, Teacher Distillation & Multimodal Engines
+# Moon AI — Hardware, Compute & Storage Cost Planning Blueprint
+### Practical Infrastructure Sizing for Sovereign Scratch Pretraining (Stage A), SFT (Stage B) & Multimodal Engines
 
-**Project Architect:** Prem Gaikwad (India 🇮🇳)  
-**Ownership Policy:** `TEACHER_STUDENT_RANDOM_INIT`  
-**Date:** November 2026  
-**Document Revision:** 1.0.0
+**Project Architect:** Prem Gaikwad (India)  
+**Active Ownership Policy:** `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` (Zero Teacher Distillation, Zero External Weights)  
+**Date:** December 2026  
+**Document Revision:** 2.0.0 (Phase 3.0 Sovereign Pretraining Alignment)
+
+---
+
+> [!IMPORTANT]
+> **Policy Supersession Notice:** Legacy references in v1.0.0 to `TEACHER_STUDENT_RANDOM_INIT` and Kimi K3.1 Pro API distillation are **superseded and prohibited** under the active `STRICT_SOVEREIGN_RANDOM_INIT_ONLY` policy (`core/policy.py`). All active training stages start exclusively from random Gaussian weights $\mathcal{N}(0, 0.02^2)$ trained on verified, open-licensed or owner-authored sovereign corpora.
 
 ---
 
@@ -20,28 +25,23 @@ To achieve maximum cost efficiency and accessibility for the project, infrastruc
 
 ---
 
-## 2. TEACHER DISTILLATION COST & HARDWARE SIZING
-
-### 2.1 Kimi K3.1 Pro Teacher API Usage (Recommended Distillation Strategy)
-
-Using Kimi K3.1 Pro via authenticated API is orders of magnitude more affordable and practical than self-hosting a multi-trillion parameter model:
-
-| Stage | Demonstrations Target | Estimated Total Tokens | API Rate (Input/Output avg) | Estimated Cost (USD) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Phase 1 Pilot Dataset** | 500 records | ~250,000 tokens | \$0.005 / 1k tokens | **\$1.25** |
-| **Phase 2 Expansion** | 2,500 records | ~1,500,000 tokens | \$0.005 / 1k tokens | **\$7.50** |
-| **Phase 3 Baseline Scale** | 10,000 records | ~7,500,000 tokens | \$0.005 / 1k tokens | **\$37.50** |
-| **Full SFT Corpus** | 50,000 records | ~40,000,000 tokens | \$0.005 / 1k tokens | **\$200.00** |
-
-*Verdict*: Generating a rich, 10,000-example distillation dataset across all 10 curriculum domains costs under **\$40 USD**.
-
-### 2.2 Local Teacher Inference Reality Check (Why a 3T Model Cannot Run on a 16GB T4)
+## 2. SOVEREIGN DATA & TOKENIZER INFRASTRUCTURE SIZING (ZERO TEACHER API DISTILLATION)
 
 > [!CAUTION]
-> **Fundamental Physics & VRAM Invariant**:  
-> A foundation model of the scale of Kimi K3.1 Pro (~hundreds of billions to 3T total mixture-of-experts parameters) requires between **350 GB to 1.5 TB of high-bandwidth memory** merely to hold the weights in memory at FP16/INT8.  
-> Attempting to load this model on a single 16 GB Google Colab NVIDIA T4 is physically impossible. Even at aggressive 4-bit quantization (INT4), a 70B parameter model requires 40+ GB VRAM, and a 300B+ model requires 200+ GB VRAM.  
-> Therefore, **API distillation is the only viable, cost-effective route** until official quantized checkpoints or local distilled adapters are formally evaluated.
+> **Teacher API Distillation Prohibited:** Third-party teacher demonstration generation (such as Kimi K3.1 Pro API or Qwen-2.5-Coder outputs) is **disabled, quarantined, and rejected fail-closed** by active dataset gates (`datasets/chat/truth_audit.py`, `datasets/pretrain/schema.py`, `core/policy.py`).
+
+### 2.1 Stage A Raw-Text Pretraining & Stage B SFT Corpus Scale Targets
+
+| Learning Stage | Target Artifact | Pilot Threshold (Engineering Verification Only) | Meaningful General Competence Target (Chinchilla ~20N) | API / License Cost |
+| :--- | :--- | :--- | :--- | :--- |
+| **Stage A: Raw-Text Pretraining** | `datasets/pretrain/manifests/` | >= 1,000 docs / 5,000,000 raw tokens | **500,000,000 – 2,500,000,000+ approved open-licensed tokens** | **\$0.00** (open/public/owner corpora) |
+| **Stage B: Chat Instruction SFT** | `datasets/manifests/prod_chat_*.jsonl` | >= 500 records / 100,000 supervised tokens | 10,000 – 100,000+ multi-turn curated verified examples | **\$0.00** (zero teacher APIs) |
+| **Stage C: Coding Specialization** | `datasets/manifests/code_*.jsonl` | Executable verified MIT/Apache/BSD/CustomSovereign repos | Multi-million-token permissively licensed source code + sandbox tests | **\$0.00** |
+
+### 2.2 Hardware Memory & Chinchilla Scaling Reality Check
+
+> [!NOTE]
+> **Engineering Pilot vs. Meaningful Pretraining:** A 16 GB NVIDIA T4 easily fits a 25M–30M parameter forward/backward step (~1.3–1.8 GB VRAM peak), making single-session **pipeline verification and small pilot SFT** feasible for \$0.00. However, pretraining a 30M scratch model to Chinchilla-optimal ~600M tokens takes ~15–20 hours on T4 or ~3–6 hours on A100/L4, while an 86M–124M model requires multi-billion tokens and L4/A100-class GPUs (`docs/MOON_AI_STAGE_SEPARATION.md`).
 
 ---
 
@@ -109,7 +109,7 @@ Using Kimi K3.1 Pro via authenticated API is orders of magnitude more affordable
 | Environment | Supported Workloads | Unsupported Workloads | Monthly Cost |
 | :--- | :--- | :--- | :--- |
 | **Local Windows Laptop (16GB RAM, CPU / light GPU)** | Unit testing, frontend build, schema validation, document parsing, small CPU dry runs. | Live full model training, large video rendering. | **\$0.00** |
-| **Google Colab Free (1x NVIDIA T4 16GB)** | Moon Chat Pilot (25.7M) training, Baseline (86.1M) training, Image pilot inference. | Full 3T teacher inference, commercial 1080p video generation. | **\$0.00** |
+| **Google Colab Free (1x NVIDIA T4 16GB)** | Stage A pilot validation, Moon Chat Pilot (25.7M) SFT, Baseline (86.1M) short runs, Image pilot inference. | Large multi-billion-token pretraining, commercial high-res video generation. | **\$0.00** |
 | **Google Colab Pro ($10/mo, L4 24GB / A100 40GB)** | 124M-350M Chat/Code training, Moon Image SFT training, short video clip training. | Large distributed multi-node pre-training. | **\$10.00 / mo** |
 | **Hugging Face Spaces (Free / Basic GPU)** | Web backend deployment, live user chat demo, API hosting. | Heavy batch training runs. | **\$0.00 - \$9.00 / mo** |
 | **Decentralized GPU Cloud (RunPod / Vast.ai RTX 4090)** | High-throughput video generation, fast image diffusion training. | None (highly cost-effective at $0.40/hr). | **Pay-as-you-go ($10-$50)** |
@@ -118,8 +118,8 @@ Using Kimi K3.1 Pro via authenticated API is orders of magnitude more affordable
 
 ## 7. SUMMARY OF RECOMMENDATIONS
 
-1. **Do not attempt to self-host Kimi K3.1 Pro weights on a T4 GPU.** Use the Kimi API integration for teacher demonstration generation.
-2. **Execute Moon Chat pilot student training on Google Colab Free T4** once the 500+ record teacher distillation dataset is curated.
-3. **Keep document processing completely local and CPU-bound** ($0 cost).
+1. **Enforce strict sovereign random initialization (`STRICT_SOVEREIGN_RANDOM_INIT_ONLY`)** across all active datasets, tokenizers, and training loops — zero teacher API distillation or external weights.
+2. **Collect and human-approve sovereign Stage A raw-text pretraining data (`datasets/pretrain/`)** before expecting general fluency or reasoning from SFT.
+3. **Keep document processing completely local and CPU-bound** (\$0 cost).
 4. **Advance Moon Video systematically**: master 16-frame architectural previews before renting expensive multi-A100 clusters.
 
