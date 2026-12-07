@@ -14,6 +14,7 @@ import {
   createMoonApiClient,
   isExplicitDevBypassEnabled,
   isPublishableClerkKey,
+  resolveConfiguredApiBase,
   sanitizeAuthErrorText,
 } from './apiClient.js';
 import {
@@ -74,8 +75,12 @@ import './App.css';
 const rawClerkKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || (typeof localStorage !== 'undefined' ? localStorage.getItem('clerk_publishable_key') : '') || '';
 const DEFAULT_CLERK_KEY = isPublishableClerkKey(rawClerkKey) ? rawClerkKey.trim() : '';
 
-// Read API base URL for deployment (defaults to live 24/7 Hugging Face Cloud GPU backend)
-const API_BASE = (import.meta.env.VITE_API_URL || 'https://a7006418-moon-ai-backend.hf.space').replace(/\/$/, '');
+// Read & validate API base URL (uses Vite proxy in local dev; HTTPS trusted backend in production)
+const RUNTIME_API_CONFIG = resolveConfiguredApiBase(
+  import.meta.env || {},
+  typeof window !== 'undefined' ? window.location : null
+);
+const API_BASE = RUNTIME_API_CONFIG.apiBase;
 const DEFAULT_SOVEREIGN_GPU_URL = '';
 const DEV_AUTH_BYPASS_OPT_IN = isExplicitDevBypassEnabled(import.meta.env || {});
 
@@ -106,8 +111,29 @@ const DEFAULT_MODELS = [
 
 const resolveMediaUrl = (url) => {
   if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('blob:')) return url;
-  return `${API_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    try {
+      const parsed = new URL(url);
+      if (import.meta.env?.PROD && parsed.protocol !== 'https:') return '';
+      return parsed.toString();
+    } catch {
+      return '';
+    }
+  }
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  return API_BASE ? `${API_BASE}${normalized}` : normalized;
+};
+
+const isSafeCustomGpuOrigin = (rawUrl) => {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.username || parsed.password) return false;
+    if (import.meta.env?.PROD) return parsed.protocol === 'https:';
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 };
 const isImageGenerationIntent = (prompt) => {
   let p = (prompt || '').trim();
@@ -216,9 +242,18 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode, authContext }) {
     getAuthState: () => authStateRef.current,
     getCustomGpuUrl: () => customGpuRef.current,
     env: import.meta.env || {},
+    initialConfigError: RUNTIME_API_CONFIG.configError,
   }), []);
 
-  const [authNotice, setAuthNotice] = useState(null);
+  const [authNotice, setAuthNotice] = useState(() => (
+    RUNTIME_API_CONFIG.configError
+      ? {
+          code: RUNTIME_API_CONFIG.configError.code,
+          title: 'Invalid backend API URL configuration',
+          message: sanitizeAuthErrorText(RUNTIME_API_CONFIG.configError.userMessage),
+        }
+      : null
+  ));
   const [docError, setDocError] = useState(null);
 
   const applyAuthErrorNotice = (err) => {
@@ -231,6 +266,9 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode, authContext }) {
       SESSION_EXPIRED: 'Session expired or unauthorized (HTTP 401)',
       HTTP_403: 'Access denied (HTTP 403)',
       BACKEND_UNAVAILABLE: 'Backend service unavailable',
+      API_CONFIG_INVALID: 'Invalid backend API configuration',
+      INSECURE_API_ORIGIN: 'Insecure backend API URL blocked',
+      UNTRUSTED_API_ORIGIN: 'Untrusted backend API origin blocked',
       HTTP_ERROR: 'Request error',
     };
     setAuthNotice({
@@ -311,6 +349,10 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode, authContext }) {
     try {
       if (urlToCheck && urlToCheck.trim()) {
         const cleanUrl = urlToCheck.trim().replace(/\/+$/, '');
+        if (!isSafeCustomGpuOrigin(cleanUrl)) {
+          setGpuStatus(prev => ({ ...prev, checking: false, online: false }));
+          return;
+        }
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4000);
         const res = await fetch(`${cleanUrl}/api/health`, {
@@ -1241,7 +1283,7 @@ function GrokWorkspace({ clerkKey, onUpdateKey, isGuestMode, authContext }) {
       const customGpu = (!isMultimodal && (typeof localStorage !== 'undefined' && localStorage.getItem('moon_custom_gpu_url') !== null
         ? localStorage.getItem('moon_custom_gpu_url')
         : DEFAULT_SOVEREIGN_GPU_URL)) || '';
-      if (!success && customGpu) {
+      if (!success && customGpu && isSafeCustomGpuOrigin(customGpu)) {
         try {
           const cleanGpu = customGpu.trim().replace(/\/+$/, '');
           const endpoint = cleanGpu.endsWith('/api/chat') ? cleanGpu : `${cleanGpu}/api/chat`;

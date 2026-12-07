@@ -49,7 +49,7 @@ This guide will walk you through deploying **Moon AI** to the cloud so it runs a
 4. **Add Environment Variables**:
    Under **Environment Variables**, add:
    * `VITE_CLERK_PUBLISHABLE_KEY`: `pk_test_your_clerk_publishable_key_here`
-   * `VITE_API_URL`: *(Leave empty for now, or paste your Cloud Backend URL from Part 2)*
+   * `VITE_API_URL`: `https://a7006418-moon-ai-backend.hf.space` *(direct HTTPS Hugging Face Docker FastAPI origin; see [HUGGINGFACE_DOCKER_DEPLOYMENT_RUNBOOK.md](docs/HUGGINGFACE_DOCKER_DEPLOYMENT_RUNBOOK.md))*
 
 5. Click **"Deploy"**!
    * Within 60 seconds, your frontend will be live at `https://your-app-name.vercel.app`!
@@ -81,13 +81,11 @@ Because 7.6B models need an NVIDIA GPU to respond in seconds, you can run the ba
 
 1. Go back to your [Vercel Dashboard](https://vercel.com).
 2. Click your project → **Settings** → **Environment Variables**.
-3. Add or update:
-   * **Key**: `VITE_API_URL`
-   * **Value**: `https://xxxx-xx-xx-xx.ngrok-free.app` (your Colab backend URL)
-4. Go to **Deployments** → Click **"Redeploy"**.
-5. Open your live Vercel URL:
-   * Chat queries will now execute on the **Cloud GPU** at **60+ tokens/second** (1–2 seconds per answer)!
-   * Games, code execution, image/video generation, and memory will work worldwide.
+3. Configure:
+   * **Key**: `VITE_API_URL` → **Value**: `https://a7006418-moon-ai-backend.hf.space`
+   * **Key**: `VITE_CLERK_PUBLISHABLE_KEY` → **Value**: your Clerk `pk_*` publishable key
+4. On Hugging Face Space `a7006418/moon-ai-backend`, ensure `MOON_CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES` contain your exact Vercel origin (e.g. `https://moon-ai.vercel.app`) alongside `CLERK_ISSUER` and `DATABASE_URL`.
+5. Go to Vercel **Deployments** → Click **"Redeploy"**.
 
 ---
 

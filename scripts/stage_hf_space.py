@@ -31,6 +31,8 @@ if PROJECT_ROOT not in sys.path:
 
 from core.security.secret_hygiene import scan_files_for_real_secrets  # noqa: E402
 
+APPROVED_HF_SPACE_REPO = "a7006418/moon-ai-backend"
+
 # Single-source-of-truth whitelist rules for the Hugging Face Docker Space bundle
 REQUIRED_ROOT_FILE_MAP: Dict[str, str] = {
     "Dockerfile": "Dockerfile",
@@ -46,7 +48,6 @@ REQUIRED_DATA_FILES: Tuple[str, ...] = (
     "datasets/manifests/prod_chat_val.jsonl",
     "datasets/manifests/prod_chat_test.jsonl",
     "datasets/manifests/prod_chat_provenance.json",
-    "datasets/staging/pending_review_queue.jsonl",
     "datasets/sources/source_registry.json",
     "models/chat/tokenizer.json",
     "models/model_registry.json",
@@ -106,6 +107,7 @@ FORBIDDEN_DIR_PREFIXES: Tuple[str, ...] = (
     "models/teachers/",
     "models/higgsfield_3d/",
     "datasets/quarantine/",
+    "datasets/staging/",
     "datasets/development/",
     "datasets/sources/raw_cache/",
 )

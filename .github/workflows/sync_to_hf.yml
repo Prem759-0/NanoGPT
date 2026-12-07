@@ -13,19 +13,23 @@ on:
         required: false
         type: string
         default: ""
+      expected_commit_sha:
+        description: "Commit SHA prefix (7-40 hex chars) required for live deployment verification"
+        required: false
+        type: string
+        default: ""
       source_branch:
-        description: "Expected repository branch permitted to stage/deploy"
+        description: "Approved repository branch permitted to stage/deploy"
         required: true
         type: string
         default: "feature/phase-2-7-5-training-lock-audit-closure"
-      space_repo:
-        description: "Target Hugging Face Space repository (owner/name)"
-        required: true
-        type: string
-        default: "a7006418/moon-ai-backend"
 
 permissions:
   contents: read
+
+env:
+  APPROVED_HF_SPACE_REPO: "a7006418/moon-ai-backend"
+  APPROVED_SOURCE_BRANCH: "feature/phase-2-7-5-training-lock-audit-closure"
 
 jobs:
   validate-and-stage:
@@ -41,20 +45,45 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Verify branch, confirmation & sovereign invariant
+      - name: Verify branch, commit SHA, confirmation & sovereign invariant
         shell: bash
         run: |
           set -euo pipefail
           ACTUAL_BRANCH="${GITHUB_REF_NAME:-}"
-          EXPECTED_BRANCH="${{ inputs.source_branch }}"
-          if [[ "${ACTUAL_BRANCH}" != "${EXPECTED_BRANCH}" ]]; then
-            echo "ERROR: Refusing HF Space sync from unexpected branch '${ACTUAL_BRANCH}' (expected '${EXPECTED_BRANCH}')."
+          ACTUAL_SHA="${GITHUB_SHA:-}"
+          INPUT_BRANCH="${{ inputs.source_branch }}"
+          PINNED_SHA="${{ inputs.expected_commit_sha }}"
+
+          if [[ "${ACTUAL_BRANCH}" != "${APPROVED_SOURCE_BRANCH}" || "${INPUT_BRANCH}" != "${APPROVED_SOURCE_BRANCH}" ]]; then
+            echo "ERROR: Refusing HF Space sync from unapproved branch '${ACTUAL_BRANCH}' / input '${INPUT_BRANCH}' (locked to '${APPROVED_SOURCE_BRANCH}')."
             exit 1
           fi
+
+          if [[ -n "${PINNED_SHA}" ]]; then
+            if [[ ! "${PINNED_SHA}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+              echo "ERROR: expected_commit_sha must be 7-40 hex characters."
+              exit 1
+            fi
+            if [[ "${ACTUAL_SHA,,}" != "${PINNED_SHA,,}"* ]]; then
+              echo "ERROR: Commit SHA mismatch (expected prefix '${PINNED_SHA}', got '${ACTUAL_SHA}')."
+              exit 1
+            fi
+          elif [[ "${{ inputs.dry_run }}" != "true" ]]; then
+            echo "ERROR: Live deploy requires expected_commit_sha pinned to 7-40 hex chars of target commit."
+            exit 1
+          fi
+
           if [[ "${{ inputs.dry_run }}" != "true" && "${{ inputs.confirm_deploy }}" != "DEPLOY_HF_DOCKER" ]]; then
             echo "ERROR: Live deploy requires confirm_deploy=DEPLOY_HF_DOCKER."
             exit 1
           fi
+
+          if [[ "${APPROVED_HF_SPACE_REPO}" != "a7006418/moon-ai-backend" ]]; then
+            echo "ERROR: Locked target repo mismatch."
+            exit 1
+          fi
+
+          echo "Verified target=${APPROVED_HF_SPACE_REPO} branch=${ACTUAL_BRANCH} sha=${ACTUAL_SHA}"
           python -c "import core.policy as p; assert p.AUTHORIZED_BY_PREM is False; assert p.get_active_policy() == 'STRICT_SOVEREIGN_RANDOM_INIT_ONLY'"
 
       - name: Dry-run whitelist staging & secret scan
@@ -96,11 +125,9 @@ jobs:
           EOF
           python scripts/stage_hf_space.py --output-dir /tmp/hf_space_bundle
 
-      - name: Upload Docker Space bundle to Hugging Face
+      - name: Upload Docker Space bundle to locked Hugging Face repo
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          SPACE_REPO: ${{ inputs.space_repo }}
-          SOURCE_BRANCH: ${{ inputs.source_branch }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
           python - << 'EOF'
@@ -108,23 +135,28 @@ jobs:
           import sys
           from huggingface_hub import HfApi
 
+          APPROVED_REPO = "a7006418/moon-ai-backend"
+          APPROVED_BRANCH = "feature/phase-2-7-5-training-lock-audit-closure"
+
           token = os.environ.get("HF_TOKEN", "").strip()
           if not token:
               print("ERROR: HF_TOKEN is missing; aborting live Hugging Face Space upload.", file=sys.stderr)
               sys.exit(1)
 
-          repo = os.environ["SPACE_REPO"].strip()
-          branch = os.environ["SOURCE_BRANCH"].strip()
-          sha = os.environ["SOURCE_SHA"].strip()[:12]
+          repo = os.environ.get("APPROVED_HF_SPACE_REPO", "").strip()
+          if repo != APPROVED_REPO:
+              print(f"ERROR: Destination Space '{repo}' does not match locked '{APPROVED_REPO}'.", file=sys.stderr)
+              sys.exit(1)
 
+          sha = os.environ["SOURCE_SHA"].strip()[:12]
           api = HfApi(token=token)
-          print(f"Uploading verified Docker Space bundle to {repo} from {branch}@{sha}...")
+          print(f"Uploading verified Docker Space bundle to {APPROVED_REPO} from {APPROVED_BRANCH}@{sha}...")
           api.upload_folder(
               folder_path="/tmp/hf_space_bundle",
-              repo_id=repo,
+              repo_id=APPROVED_REPO,
               repo_type="space",
-              commit_message=f"Sync Moon AI FastAPI Docker backend from {branch}@{sha}",
-              delete_patterns=["app.py", "spaces_app.py", "requirements.txt"],
+              commit_message=f"Sync Moon AI FastAPI Docker backend from {APPROVED_BRANCH}@{sha}",
+              delete_patterns=["app.py", "spaces_app.py", "requirements.txt", "datasets/staging/*"],
           )
           print("Hugging Face Docker Space upload complete.")
           EOF
