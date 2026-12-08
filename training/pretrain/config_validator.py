@@ -17,9 +17,50 @@ from core.policy import (
     validate_production_policy,
 )
 from model import GPT, GPTConfig
+from training.common.checkpoint import compute_file_sha256
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_PRETRAIN_CONFIG_PATH = os.path.join(PROJECT_ROOT, "training", "pretrain", "config.yaml")
+
+
+def resolve_repo_path(path: str, base_dir: str = PROJECT_ROOT) -> str:
+    """Resolves relative paths against repository root (not caller CWD) while preserving absolute paths."""
+    if not path:
+        return ""
+    if os.path.isabs(path):
+        return os.path.normpath(path)
+    return os.path.normpath(os.path.join(base_dir, path))
+
+
+def validate_tokenizer_manifest_binding(
+    tokenizer: Any,
+    train_manifest_path: Optional[str] = None,
+    require_binding: bool = False,
+) -> List[str]:
+    """
+    Ensures a Stage A tokenizer cannot silently be paired with the wrong manifest or split.
+    """
+    errs: List[str] = []
+    meta = getattr(tokenizer, "training_metadata", {}) or {}
+    trained_split = meta.get("trained_on_split")
+    if trained_split in ("val", "test", "all", "eval"):
+        errs.append(f"Tokenizer leakage violation: trained_on_split={trained_split!r} is forbidden.")
+
+    tok_manifest_sha = meta.get("train_manifest_sha256")
+    if require_binding:
+        if trained_split not in ("train", "train_only"):
+            errs.append(f"Tokenizer requires train-only provenance; found trained_on_split={trained_split!r}.")
+        if not tok_manifest_sha:
+            errs.append("Tokenizer metadata missing 'train_manifest_sha256' binding.")
+
+    if tok_manifest_sha and train_manifest_path and os.path.isfile(train_manifest_path):
+        actual_sha = compute_file_sha256(train_manifest_path)
+        if tok_manifest_sha.lower() != actual_sha.lower():
+            errs.append(
+                f"Tokenizer/manifest mismatch: tokenizer trained on manifest SHA {tok_manifest_sha[:12]}... "
+                f"!= target train manifest SHA {actual_sha[:12]}..."
+            )
+    return errs
 
 
 def load_pretrain_config(config_path: str = DEFAULT_PRETRAIN_CONFIG_PATH) -> Dict[str, Any]:
@@ -131,11 +172,12 @@ def estimate_pretrain_compute_and_vram(config: Dict[str, Any]) -> Dict[str, Any]
 def validate_pretrain_config(
     config: Dict[str, Any],
     tokenizer: Any = None,
+    train_manifest_path: Optional[str] = None,
+    require_tokenizer_binding: bool = False,
 ) -> Tuple[bool, List[str], Dict[str, Any]]:
     """
-    Validates Stage A scratch-only pretraining configuration.
-    Enforces strict sovereign policy, zero teacher weights/distillation,
-    random scratch init, valid GPT geometry, and tokenizer vocab symmetry.
+    Validates Stage A scratch-only pretraining configuration, schedule parameters,
+    strict sovereign policy, zero teacher weights/distillation, and tokenizer symmetry.
     """
     errors: List[str] = []
     if not isinstance(config, dict):
@@ -192,9 +234,17 @@ def validate_pretrain_config(
     if tok_cfg.get("fit_split_only") != "train":
         errors.append("tokenizer.fit_split_only must be explicitly 'train' to prohibit val/test leakage.")
 
-    if tokenizer is not None and int(tokenizer.vocab_size) != int(m.get("vocab_size", -1)):
-        errors.append(
-            f"Loaded tokenizer vocab_size ({tokenizer.vocab_size}) != model.vocab_size ({m.get('vocab_size')})."
+    if tokenizer is not None:
+        if int(tokenizer.vocab_size) != int(m.get("vocab_size", -1)):
+            errors.append(
+                f"Loaded tokenizer vocab_size ({tokenizer.vocab_size}) != model.vocab_size ({m.get('vocab_size')})."
+            )
+        errors.extend(
+            validate_tokenizer_manifest_binding(
+                tokenizer,
+                train_manifest_path=train_manifest_path,
+                require_binding=require_tokenizer_binding,
+            )
         )
 
     tr = config.get("training", {})
@@ -202,8 +252,15 @@ def validate_pretrain_config(
         errors.append("Stage A pretraining must use loss_objective='causal_next_token_all_nonpad'.")
     if float(tr.get("learning_rate", 0.0)) <= 0:
         errors.append("learning_rate must be > 0.")
+    if float(tr.get("min_lr", 0.0)) < 0:
+        errors.append("min_lr must be >= 0.")
     if int(tr.get("batch_size", 0)) <= 0 or int(tr.get("gradient_accumulation_steps", 0)) <= 0:
         errors.append("batch_size and gradient_accumulation_steps must be >= 1.")
+    for sched_key in ("max_iters", "eval_interval", "eval_iters", "save_interval", "lr_decay_iters"):
+        if int(tr.get(sched_key, 0)) <= 0:
+            errors.append(f"training.{sched_key} must be >= 1.")
+    if int(tr.get("warmup_iters", -1)) < 0:
+        errors.append("training.warmup_iters must be >= 0.")
 
     compute_summary = estimate_pretrain_compute_and_vram(config) if not errors else {}
     return len(errors) == 0, errors, {

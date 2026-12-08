@@ -78,6 +78,8 @@ data/assistant_chat/
 datasets/quarantine/
 datasets/staging/
 datasets/pretrain/staging/
+datasets/pretrain/snapshots/
+datasets/pretrain/shards/
 datasets/development/
 datasets/sources/raw_cache/
 datasets/sources/.manifest_audit_cache.json

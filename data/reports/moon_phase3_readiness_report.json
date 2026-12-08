@@ -1,6 +1,6 @@
 {
-  "schema_version": "moon_phase3_honest_readiness_v1",
-  "generated_at_utc": "2026-12-07T19:16:43.402358+00:00",
+  "schema_version": "moon_phase3_honest_readiness_v2",
+  "generated_at_utc": "2026-12-08T09:19:36.578653+00:00",
   "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "owner_authorization": {
     "authorized_by_prem": false,
@@ -10,15 +10,30 @@
     "current_model_capability": "UNTRAINED_NOT_READY",
     "infrastructure_status": "ENGINEERING_FOUNDATION_READY",
     "production_models_ready": false,
-    "pilot_vs_frontier_distinction": "Passing Stage B pilot minimums (500 records / 100,000 supervised tokens) validates pipeline engineering and loss mechanics only. Competent sovereign language understanding requires Stage A raw-text pretraining at ~500,000,000+ curated tokens before Stage B instruction SFT."
+    "pilot_vs_frontier_distinction": "Passing Stage B pilot minimums (500 records / 100,000 supervised tokens) or Stage A pilot minimums (1,000 docs / 5,000,000 tokens) validates pipeline engineering only. Competent base-model language capability requires ~500,000,000+ curated Stage A tokens before instruction SFT."
+  },
+  "corpus_supply_chain": {
+    "downloaded_raw_source_cache_files": 20,
+    "raw_source_candidates_in_staging": 0,
+    "candidates_with_verified_license_evidence": 0,
+    "immutable_raw_snapshots_on_disk": 0,
+    "pending_human_review": 20,
+    "approved_train_documents": 0,
+    "approved_val_documents": 0,
+    "approved_test_documents": 0,
+    "rejected_documents": 0
   },
   "stage_a_pretraining": {
     "status": "PRETRAIN_DATA_INSUFFICIENT",
     "approved_documents": 0,
+    "approved_train_documents": 0,
+    "approved_val_documents": 0,
+    "approved_test_documents": 0,
     "pending_review_documents": 0,
+    "candidates_with_verified_license_evidence": 0,
     "rejected_documents": 0,
     "approved_utf8_bytes": 0,
-    "approved_tokens": null,
+    "actual_tokenizer_derived_tokens": null,
     "split_distribution": {
       "train": {
         "documents": 0,
@@ -36,10 +51,26 @@
         "tokens": null
       }
     },
-    "document_level_cross_split_leakage": 0,
-    "near_duplicates_detected": 0,
+    "domain_distribution": {},
+    "language_distribution": {},
     "license_distribution": {},
+    "exact_duplicates_detected": 0,
+    "near_duplicates": {
+      "method": "deterministic_minhash_lsh_two_stage",
+      "num_minhash_permutations": 120,
+      "lsh_bands": 20,
+      "lsh_rows_per_band": 6,
+      "threshold": 0.85,
+      "documents_indexed": 0,
+      "candidate_pairs_evaluated": 0,
+      "detected_count": 0,
+      "pairs": [],
+      "limitations_note": "Sub-linear MinHash LSH (20 bands x 6 rows) provides ~99.99% recall at Jaccard >= 0.85 without O(N^2) full-text loading, but is approximate rather than mathematically exhaustive."
+    },
+    "near_duplicates_detected": 0,
+    "document_level_cross_split_leakage": 0,
     "provenance_completeness_pct": 0.0,
+    "immutable_snapshots_verified_pct": 100.0,
     "targets": {
       "pilot_min_docs": 1000,
       "pilot_min_tokens": 5000000,
@@ -86,6 +117,10 @@
   "tokenizer_status": {
     "build_chat_dataset_leakage_fixed": true,
     "train_only_fit_enforced": true,
+    "stage_a_tokenizer_build_status": "MISSING",
+    "stage_a_tokenizer_path": "models/pretrain/tokenizer.json",
+    "stage_a_tokenizer_achieved_vocab": 0,
+    "stage_a_tokenizer_metadata": {},
     "legacy_chat_tokenizer_artifact": {
       "path": "models/chat/tokenizer.json",
       "vocab_size": 512,
@@ -114,6 +149,34 @@
         "8,192 vocab is well balanced for Phase 3 Stage A T4 pretraining (4.19M embedding params at 512d); 16,384-32,768 becomes optimal once multi-million-token multilingual/code raw corpora are approved."
       ]
     }
+  },
+  "tokenized_shard_status": {
+    "status": "NOT_BUILT",
+    "splits": {
+      "train": {
+        "built": false,
+        "shard_count": 0,
+        "windows_count": 0
+      },
+      "val": {
+        "built": false,
+        "shard_count": 0,
+        "windows_count": 0
+      },
+      "test": {
+        "built": false,
+        "shard_count": 0,
+        "windows_count": 0
+      }
+    }
+  },
+  "training_engine_readiness": {
+    "stage_a_config_valid": true,
+    "stage_a_config_errors": [],
+    "scheduler_eval_save_atomic_resume": true,
+    "mmap_binary_shards_supported": true,
+    "production_training_authorized": false,
+    "ready_to_execute_production_training": false
   },
   "model_and_compute_estimates": {
     "stage_a_pilot_model": {
@@ -154,6 +217,8 @@
   },
   "blockers": [
     "Stage A raw-text pretraining approved corpus: 0 docs (0 bytes) vs pilot target 1000 docs / 5,000,000 tokens.",
+    "Stage A tokenizer build status: MISSING (models/pretrain/tokenizer.json).",
+    "Stage A tokenized binary shards: NOT_BUILT.",
     "Stage B genuine SFT chat corpus: 22 records / 7,199 supervised tokens vs pilot floor 500 records / 100,000 supervised tokens.",
     "Stage C coding genuine corpus: 0 genuine records (synthetic dev fixtures 3 quarantined from production).",
     "Authorization lock: core.policy.AUTHORIZED_BY_PREM is False; live optimization & production checkpointing locked."

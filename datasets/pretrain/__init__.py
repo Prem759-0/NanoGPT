@@ -17,6 +17,11 @@ from datasets.pretrain.schema import (
     shingle_jaccard_similarity,
     validate_pretrain_document,
 )
+from datasets.pretrain.dedup import (
+    MinHashLSHIndex,
+    compute_minhash_signature,
+    minhash_estimated_jaccard,
+)
 from datasets.pretrain.pipeline import (
     PretrainCorpusPipeline,
     assign_document_group_split,
@@ -30,6 +35,7 @@ __all__ = [
     "APPROVAL_STATUS_REJECTED",
     "PRETRAIN_APPROVED_LICENSES",
     "PRETRAIN_PROHIBITED_LICENSES",
+    "MinHashLSHIndex",
     "compute_normalized_sha256",
     "compute_raw_sha256",
     "compute_word_shingles",

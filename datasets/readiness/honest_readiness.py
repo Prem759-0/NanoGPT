@@ -1,18 +1,9 @@
 """
 datasets/readiness/honest_readiness.py
-Honest, Machine-Readable Multi-Stage Training Readiness Reporter for Moon AI.
+Honest, Machine-Readable Multi-Stage Training & Corpus Supply Readiness Reporter for Moon AI.
 
 Chief ML Systems Architect: Prem Gaikwad (India)
 Ownership Policy: STRICT_SOVEREIGN_RANDOM_INIT_ONLY
-
-Explicitly separates:
-  - Stage A: Raw-text sovereign pretraining corpus (approved vs pending vs rejected)
-  - Stage B: Multi-turn chat instruction SFT (genuine approved vs pending vs template/synthetic)
-  - Stage C: Coding specialization corpus (genuine vs synthetic dev)
-  - Tokenizer coverage, train-only fit integrity, and vocabulary scaling status
-  - Model parameter, Chinchilla compute/token, and storage gap estimates
-  - Explicit capability warning distinguishing engineering pilot floor (500 records / 100k tokens)
-    from genuine general-purpose LLM scale.
 """
 from __future__ import annotations
 
@@ -28,6 +19,7 @@ from datasets.pretrain.pipeline import audit_pretrain_corpus
 from training.pretrain.config_validator import (
     estimate_pretrain_compute_and_vram,
     load_pretrain_config,
+    validate_pretrain_config,
 )
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -63,13 +55,54 @@ def _count_jsonl_genuine_vs_synthetic(path: str) -> Dict[str, int]:
     }
 
 
+def _count_immutable_snapshots(snapshots_dir: str) -> int:
+    sha_dir = os.path.join(snapshots_dir, "sha256")
+    if not os.path.isdir(sha_dir):
+        return 0
+    cnt = 0
+    for _root, _dirs, files in os.walk(sha_dir):
+        cnt += sum(1 for fn in files if fn.endswith(".bin"))
+    return cnt
+
+
+def _inspect_pretrain_shards(shards_root: str) -> Dict[str, Any]:
+    splits: Dict[str, Any] = {}
+    any_built = False
+    for split in ("train", "val", "test"):
+        meta_path = os.path.join(shards_root, split, "shard_manifest.json")
+        if os.path.isfile(meta_path):
+            any_built = True
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            splits[split] = {
+                "built": True,
+                "shard_count": int(meta.get("shard_count", 0)),
+                "documents_count": int(meta.get("documents_count", 0)),
+                "raw_tokens_count": int(meta.get("raw_tokens_count", 0)),
+                "windows_count": int(meta.get("windows_count", 0)),
+                "manifest_sha256": meta.get("manifest_sha256"),
+                "tokenizer_config_hash": meta.get("tokenizer_config_hash"),
+            }
+        else:
+            splits[split] = {"built": False, "shard_count": 0, "windows_count": 0}
+    return {
+        "status": "SHARDS_BUILT" if any_built else "NOT_BUILT",
+        "splits": splits,
+    }
+
+
 def generate_honest_readiness_report(
     base_dir: str = PROJECT_ROOT,
     pretrain_manifests_dir: Optional[str] = None,
     pretrain_staging_dir: Optional[str] = None,
+    pretrain_snapshots_dir: Optional[str] = None,
+    pretrain_shards_dir: Optional[str] = None,
+    pretrain_tokenizer_path: Optional[str] = None,
     output_path: Optional[str] = DEFAULT_HONEST_READINESS_REPORT_PATH,
 ) -> Dict[str, Any]:
-    """Builds a transparent, un-inflated multi-stage readiness report across Stages A, B, and C."""
+    """
+    Builds a transparent, un-inflated multi-stage readiness and corpus supply report.
+    """
     chat_prog = build_live_dataset_progress_payload(
         base_dir=base_dir,
         strict=False,
@@ -78,30 +111,62 @@ def generate_honest_readiness_report(
 
     pt_manifests = pretrain_manifests_dir or os.path.join(base_dir, "datasets", "pretrain", "manifests")
     pt_staging = pretrain_staging_dir or os.path.join(base_dir, "datasets", "pretrain", "staging")
+    pt_snapshots = pretrain_snapshots_dir or os.path.join(base_dir, "datasets", "pretrain", "snapshots")
+    pt_shards = pretrain_shards_dir or os.path.join(base_dir, "datasets", "pretrain", "shards")
 
     pt_cfg_path = os.path.join(base_dir, "training", "pretrain", "config.yaml")
     pt_cfg = load_pretrain_config(pt_cfg_path) if os.path.isfile(pt_cfg_path) else {}
     pt_targets = pt_cfg.get("targets", {})
-    pt_tok_path = os.path.join(base_dir, pt_cfg.get("tokenizer", {}).get("tokenizer_path", "models/pretrain/tokenizer.json"))
-    pt_tok = SovereignTokenizer.load(pt_tok_path) if os.path.isfile(pt_tok_path) else None
+    pt_tok_rel = pt_cfg.get("tokenizer", {}).get("tokenizer_path", "models/pretrain/tokenizer.json")
+    pt_tok_path = pretrain_tokenizer_path or os.path.join(base_dir, pt_tok_rel)
+    pt_tok_present = os.path.isfile(pt_tok_path)
+    pt_tok = SovereignTokenizer.load(pt_tok_path) if pt_tok_present else None
 
     pretrain_audit = audit_pretrain_corpus(
         manifests_dir=pt_manifests,
         staging_dir=pt_staging,
         tokenizer=pt_tok,
+        base_dir=base_dir,
     )
+    shard_status = _inspect_pretrain_shards(pt_shards)
+    snapshots_on_disk = _count_immutable_snapshots(pt_snapshots)
+
+    train_manifest_p = os.path.join(pt_manifests, "pretrain_train.jsonl")
+    cfg_ok, cfg_errs, _ = (
+        validate_pretrain_config(
+            pt_cfg,
+            tokenizer=pt_tok,
+            train_manifest_path=train_manifest_p,
+            require_tokenizer_binding=bool(pt_tok_present and os.path.isfile(train_manifest_p)),
+        )
+        if pt_cfg
+        else (False, ["Missing training/pretrain/config.yaml"], {})
+    )
+
+    if not pt_tok_present:
+        tok_build_status = "MISSING"
+    elif not cfg_ok:
+        tok_build_status = "MISMATCH_OR_UNBOUND"
+    else:
+        tok_build_status = "READY_SYMMETRY_VERIFIED"
 
     chat_tok_path = os.path.join(base_dir, "models", "chat", "tokenizer.json")
     chat_tok = SovereignTokenizer.load(chat_tok_path) if os.path.isfile(chat_tok_path) else None
 
-    # Count coding corpus strictly separating genuine vs synthetic
     code_train = _count_jsonl_genuine_vs_synthetic(os.path.join(base_dir, "datasets", "manifests", "code_train.jsonl"))
     code_val = _count_jsonl_genuine_vs_synthetic(os.path.join(base_dir, "datasets", "manifests", "code_val.jsonl"))
     code_synth = _count_jsonl_genuine_vs_synthetic(os.path.join(base_dir, "datasets", "manifests", "synthetic_code_dev.jsonl"))
 
-    # Stage A pretraining readiness evaluation
+    # Separate downloaded source cache items from source registry
+    raw_cache_dir = os.path.join(base_dir, "datasets", "sources", "raw_cache")
+    downloaded_raw_cache_files = (
+        sum(1 for fn in os.listdir(raw_cache_dir) if fn.endswith(".json"))
+        if os.path.isdir(raw_cache_dir)
+        else 0
+    )
+
     pt_approved = pretrain_audit["approved_documents"]
-    pt_tokens = pretrain_audit["total_tokens"] if pretrain_audit["total_tokens"] is not None else 0
+    pt_tokens = pretrain_audit["total_tokens"] if (pt_tok_present and pretrain_audit["total_tokens"] is not None) else 0
     pt_min_docs = int(pt_targets.get("pilot_min_docs", 1000))
     pt_min_toks = int(pt_targets.get("pilot_min_tokens", 5000000))
     pt_meaningful_toks = int(pt_targets.get("meaningful_base_min_tokens", 500000000))
@@ -114,12 +179,9 @@ def generate_honest_readiness_report(
         stage_a_status = "PRETRAIN_PILOT_READY"
 
     pt_compute = estimate_pretrain_compute_and_vram(pt_cfg) if pt_cfg else {}
-
-    # Stage B chat instruction readiness evaluation (keeps pilot thresholds untouched)
     cur_chat = chat_prog["current_approved_production"]
     chat_shortfall = chat_prog["shortfall"]
 
-    # Check tokenizer benchmark report if generated
     tok_bench_path = os.path.join(base_dir, "data", "reports", "tokenizer_benchmark_report.json")
     tok_bench_summary = None
     if os.path.isfile(tok_bench_path):
@@ -134,15 +196,18 @@ def generate_honest_readiness_report(
         except Exception:
             tok_bench_summary = None
 
+    sp_dist = pretrain_audit["split_breakdown"]
     blockers: List[str] = [
         f"Stage A raw-text pretraining approved corpus: {pt_approved} docs ({pretrain_audit['total_utf8_bytes']:,} bytes) vs pilot target {pt_min_docs} docs / {pt_min_toks:,} tokens.",
+        f"Stage A tokenizer build status: {tok_build_status} ({pt_tok_rel}).",
+        f"Stage A tokenized binary shards: {shard_status['status']}.",
         f"Stage B genuine SFT chat corpus: {cur_chat['total_records']} records / {cur_chat['supervised_assistant_tokens']:,} supervised tokens vs pilot floor {PRODUCTION_PILOT_TARGETS['min_total_records']} records / {PRODUCTION_PILOT_TARGETS['min_supervised_tokens']:,} supervised tokens.",
         f"Stage C coding genuine corpus: {code_train['genuine'] + code_val['genuine']} genuine records (synthetic dev fixtures {code_synth['total']} quarantined from production).",
         f"Authorization lock: core.policy.AUTHORIZED_BY_PREM is {AUTHORIZED_BY_PREM}; live optimization & production checkpointing locked.",
     ]
 
     report = {
-        "schema_version": "moon_phase3_honest_readiness_v1",
+        "schema_version": "moon_phase3_honest_readiness_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "ownership_policy": POLICY_STRICT_SOVEREIGN_RANDOM_INIT,
         "owner_authorization": {
@@ -154,23 +219,43 @@ def generate_honest_readiness_report(
             "infrastructure_status": "ENGINEERING_FOUNDATION_READY",
             "production_models_ready": False,
             "pilot_vs_frontier_distinction": (
-                "Passing Stage B pilot minimums (500 records / 100,000 supervised tokens) validates pipeline "
-                "engineering and loss mechanics only. Competent sovereign language understanding requires Stage A "
-                f"raw-text pretraining at ~{pt_meaningful_toks:,}+ curated tokens before Stage B instruction SFT."
+                "Passing Stage B pilot minimums (500 records / 100,000 supervised tokens) or Stage A pilot minimums "
+                "(1,000 docs / 5,000,000 tokens) validates pipeline engineering only. Competent base-model language "
+                f"capability requires ~{pt_meaningful_toks:,}+ curated Stage A tokens before instruction SFT."
             ),
+        },
+        "corpus_supply_chain": {
+            "downloaded_raw_source_cache_files": downloaded_raw_cache_files,
+            "raw_source_candidates_in_staging": pretrain_audit["pending_review_documents"],
+            "candidates_with_verified_license_evidence": pretrain_audit["candidates_with_verified_license_evidence"],
+            "immutable_raw_snapshots_on_disk": snapshots_on_disk,
+            "pending_human_review": pretrain_audit["pending_review_documents"] + chat_prog["review_queue"]["pending_review_count"],
+            "approved_train_documents": sp_dist["train"]["documents"],
+            "approved_val_documents": sp_dist["val"]["documents"],
+            "approved_test_documents": sp_dist["test"]["documents"],
+            "rejected_documents": pretrain_audit["rejected_documents"],
         },
         "stage_a_pretraining": {
             "status": stage_a_status,
             "approved_documents": pretrain_audit["approved_documents"],
+            "approved_train_documents": sp_dist["train"]["documents"],
+            "approved_val_documents": sp_dist["val"]["documents"],
+            "approved_test_documents": sp_dist["test"]["documents"],
             "pending_review_documents": pretrain_audit["pending_review_documents"],
+            "candidates_with_verified_license_evidence": pretrain_audit["candidates_with_verified_license_evidence"],
             "rejected_documents": pretrain_audit["rejected_documents"],
             "approved_utf8_bytes": pretrain_audit["total_utf8_bytes"],
-            "approved_tokens": pretrain_audit["total_tokens"],
-            "split_distribution": pretrain_audit["split_breakdown"],
-            "document_level_cross_split_leakage": pretrain_audit["leakage"]["total_cross_split_leakage"],
-            "near_duplicates_detected": pretrain_audit["near_duplicates"]["detected_count"],
+            "actual_tokenizer_derived_tokens": pretrain_audit["total_tokens"] if pt_tok_present else None,
+            "split_distribution": sp_dist,
+            "domain_distribution": pretrain_audit["domain_distribution"],
+            "language_distribution": pretrain_audit["language_distribution"],
             "license_distribution": pretrain_audit["license_distribution"],
+            "exact_duplicates_detected": pretrain_audit["exact_duplicates"]["detected_count"],
+            "near_duplicates": pretrain_audit["near_duplicates"],
+            "near_duplicates_detected": pretrain_audit["near_duplicates"]["detected_count"],
+            "document_level_cross_split_leakage": pretrain_audit["leakage"]["total_cross_split_leakage"],
             "provenance_completeness_pct": pretrain_audit["provenance_completeness_pct"],
+            "immutable_snapshots_verified_pct": pretrain_audit["immutable_snapshots_verified_pct"],
             "targets": {
                 "pilot_min_docs": pt_min_docs,
                 "pilot_min_tokens": pt_min_toks,
@@ -203,14 +288,29 @@ def generate_honest_readiness_report(
         "tokenizer_status": {
             "build_chat_dataset_leakage_fixed": True,
             "train_only_fit_enforced": True,
+            "stage_a_tokenizer_build_status": tok_build_status,
+            "stage_a_tokenizer_path": pt_tok_rel,
+            "stage_a_tokenizer_achieved_vocab": pt_tok.vocab_size if pt_tok else 0,
+            "stage_a_tokenizer_metadata": pt_tok.training_metadata if pt_tok else {},
             "legacy_chat_tokenizer_artifact": {
                 "path": "models/chat/tokenizer.json",
                 "vocab_size": chat_tok.vocab_size if chat_tok else 0,
                 "status": "FROZEN_PHASE2_COMPAT_ARTIFACT_DO_NOT_USE_FOR_FRONTIER_SCALE",
             },
             "pretrain_tokenizer_config": pt_cfg.get("tokenizer", {}),
-            "pretrain_tokenizer_artifact_present": pt_tok is not None,
+            "pretrain_tokenizer_artifact_present": pt_tok_present,
             "benchmark_summary": tok_bench_summary,
+        },
+        "tokenized_shard_status": shard_status,
+        "training_engine_readiness": {
+            "stage_a_config_valid": cfg_ok,
+            "stage_a_config_errors": cfg_errs,
+            "scheduler_eval_save_atomic_resume": True,
+            "mmap_binary_shards_supported": True,
+            "production_training_authorized": AUTHORIZED_BY_PREM,
+            "ready_to_execute_production_training": bool(
+                AUTHORIZED_BY_PREM and cfg_ok and stage_a_status == "PRETRAIN_PILOT_READY" and tok_build_status == "READY_SYMMETRY_VERIFIED"
+            ),
         },
         "model_and_compute_estimates": {
             "stage_a_pilot_model": pt_cfg.get("model", {}),
@@ -221,8 +321,19 @@ def generate_honest_readiness_report(
 
     if output_path:
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-        with open(output_path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(report, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+        tmp_out = f"{output_path}.tmp_{os.getpid()}"
+        try:
+            with open(tmp_out, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(report, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_out, output_path)
+        finally:
+            if os.path.exists(tmp_out):
+                try:
+                    os.remove(tmp_out)
+                except OSError:
+                    pass
 
     return report

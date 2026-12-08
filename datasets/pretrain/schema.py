@@ -16,6 +16,7 @@ Key Guarantees:
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import unicodedata
 from datetime import datetime
@@ -85,6 +86,15 @@ TEMPLATE_TEXT_MARKERS: Tuple[str, ...] = (
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 MULTIBLANK_RE = re.compile(r"\n{3,}")
 NEAR_DUPLICATE_JACCARD_THRESHOLD = 0.85
+
+VALID_LICENSE_VERIFICATION_METHODS = frozenset({
+    "owner_original_copyright",
+    "official_api_metadata",
+    "spdx_header",
+    "repo_license_file",
+    "publisher_terms_page",
+    "human_manual_inspection",
+})
 
 
 def normalize_pretrain_text(text: str) -> str:
@@ -159,15 +169,49 @@ def _is_valid_iso8601_utc(ts: str) -> bool:
         return False
 
 
+def _verify_snapshot_on_disk(
+    record: Dict[str, Any],
+    raw_sha: str,
+    base_dir: str,
+) -> Optional[str]:
+    """Verifies that the content-addressed raw snapshot blob exists and matches raw_source_sha256."""
+    rel = record.get("raw_snapshot_relpath")
+    if not isinstance(rel, str) or not rel.strip():
+        return "Missing 'raw_snapshot_relpath' pointer to immutable raw-source snapshot."
+    snap_sha = str(record.get("raw_snapshot_sha256", raw_sha)).lower()
+    if snap_sha != raw_sha:
+        return f"Snapshot SHA mismatch: raw_snapshot_sha256={snap_sha} != raw_source_sha256={raw_sha}."
+    abs_path = rel if os.path.isabs(rel) else os.path.normpath(os.path.join(base_dir, rel))
+    # Prevent path traversal outside base_dir when relative
+    if not os.path.isabs(rel):
+        real_base = os.path.realpath(os.path.abspath(base_dir))
+        real_snap = os.path.realpath(os.path.abspath(abs_path))
+        if os.path.commonpath([real_base, real_snap]) != real_base:
+            return f"Security violation: raw_snapshot_relpath '{rel}' escapes base_dir."
+    if not os.path.isfile(abs_path):
+        return f"Immutable raw snapshot missing on disk: '{rel}'."
+    h = hashlib.sha256()
+    with open(abs_path, "rb") as sf:
+        while chunk := sf.read(65536):
+            h.update(chunk)
+    actual_sha = h.hexdigest().lower()
+    if actual_sha != raw_sha:
+        return f"Immutable raw snapshot tampered: disk SHA-256 '{actual_sha}' != expected '{raw_sha}'."
+    return None
+
+
 def validate_pretrain_document(
     record: Dict[str, Any],
     require_approved: bool = True,
     expected_split: Optional[str] = None,
     min_chars: int = 50,
+    base_dir: Optional[str] = None,
+    require_snapshot: bool = False,
 ) -> Tuple[bool, List[str]]:
     """
     Fail-closed validator for Moon AI sovereign raw-text pretraining records.
-    Returns (is_valid, list_of_errors).
+    Validates provenance, license-specific evidence, immutable raw-source snapshot,
+    human review attribution, and normalized content SHA-256 integrity.
     """
     errors: List[str] = []
     if not isinstance(record, dict):
@@ -211,7 +255,7 @@ def validate_pretrain_document(
     if not _is_valid_uri(lic_url):
         errors.append(f"Invalid or missing 'license_url': {lic_url!r}.")
 
-    # License policy enforcement
+    # License policy + source-specific license evidence enforcement
     lic_id = str(record.get("license_id", "")).strip()
     if lic_id in PRETRAIN_PROHIBITED_LICENSES or "NC" in lic_id.upper() or "ND" in lic_id.upper():
         errors.append(f"Prohibited license '{lic_id}': NC/ND/proprietary/unknown licenses cannot be used.")
@@ -227,6 +271,27 @@ def validate_pretrain_document(
             errors.append(f"License '{lic_id}' requires 'share_alike_required=True'.")
         if record.get("attribution_required") and not str(record.get("attribution_text", "")).strip():
             errors.append("Missing 'attribution_text' while 'attribution_required=True'.")
+
+    lic_ev = record.get("license_evidence")
+    if lic_ev is not None:
+        if not isinstance(lic_ev, dict):
+            errors.append("'license_evidence' must be a JSON object.")
+        else:
+            v_method = lic_ev.get("verification_method")
+            if v_method not in VALID_LICENSE_VERIFICATION_METHODS:
+                errors.append(f"Invalid license_evidence.verification_method: {v_method!r}.")
+            if not _is_valid_uri(str(lic_ev.get("evidence_url", ""))):
+                errors.append("license_evidence.evidence_url must be a valid URI.")
+            if not str(lic_ev.get("evidence_excerpt", "")).strip():
+                errors.append("license_evidence.evidence_excerpt must record source-specific license text or ref.")
+            if lic_ev.get("redistribution_permitted") is not True:
+                errors.append("license_evidence.redistribution_permitted must be explicitly True.")
+            if lic_ev.get("training_permitted") is not True:
+                errors.append("license_evidence.training_permitted must be explicitly True.")
+            if require_approved and lic_ev.get("human_verified") is not True:
+                errors.append("Approved documents require license_evidence.human_verified=True after manual review.")
+    elif require_approved or require_snapshot:
+        errors.append("Missing structured 'license_evidence' object proving source-specific licensing.")
 
     # Retrieval timestamp
     if not _is_valid_iso8601_utc(str(record.get("retrieval_timestamp_utc", ""))):
@@ -258,6 +323,14 @@ def validate_pretrain_document(
             errors.append(
                 f"SHA-256 integrity mismatch: stored '{norm_sha}' != computed '{recomputed}'."
             )
+
+    if require_snapshot or (base_dir is not None and record.get("raw_snapshot_relpath")):
+        if base_dir is None:
+            errors.append("Internal validation configuration error: base_dir required for snapshot verification.")
+        else:
+            snap_err = _verify_snapshot_on_disk(record, raw_sha, base_dir)
+            if snap_err:
+                errors.append(snap_err)
 
     # Human approval status & split assignment
     approval = record.get("approval_status")
