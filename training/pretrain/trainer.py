@@ -36,7 +36,7 @@ from core.policy import (
     assert_production_training_authorized,
 )
 from datasets.chat.tokenizer import SovereignTokenizer
-from datasets.pretrain.pipeline import audit_pretrain_corpus
+from datasets.pretrain.pipeline import atomic_replace_file, audit_pretrain_corpus
 from model import GPT, GPTConfig
 from training.common.checkpoint import (
     compute_file_sha256,
@@ -80,7 +80,7 @@ def _atomic_torch_save(payload: Dict[str, Any], target_path: str) -> None:
             torch.save(payload, f)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, abs_target)
+        atomic_replace_file(tmp_path, abs_target)
     finally:
         if os.path.exists(tmp_path):
             try:

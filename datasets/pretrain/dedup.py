@@ -76,7 +76,6 @@ def _band_keys(sig: Sequence[int]) -> List[Tuple[int, int]]:
     for band_idx in range(LSH_BANDS):
         start = band_idx * LSH_ROWS_PER_BAND
         chunk = tuple(sig[start : start + LSH_ROWS_PER_BAND])
-        b_hash = hash(chunk)
         # Use deterministic blake2b rather than randomized Python hash() across processes
         payload = b"".join(int(v).to_bytes(8, "big") for v in chunk)
         det_hash = int.from_bytes(hashlib.blake2b(payload, digest_size=8).digest(), "big")

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 from core.policy import AUTHORIZED_BY_PREM, POLICY_STRICT_SOVEREIGN_RANDOM_INIT
 from datasets.chat.tokenizer import SovereignTokenizer
 from datasets.chat.truth_audit import PRODUCTION_PILOT_TARGETS, build_live_dataset_progress_payload
-from datasets.pretrain.pipeline import audit_pretrain_corpus
+from datasets.pretrain.pipeline import atomic_replace_file, audit_pretrain_corpus
 from training.pretrain.config_validator import (
     estimate_pretrain_compute_and_vram,
     load_pretrain_config,
@@ -328,7 +328,7 @@ def generate_honest_readiness_report(
                 f.write("\n")
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_out, output_path)
+            atomic_replace_file(tmp_out, output_path)
         finally:
             if os.path.exists(tmp_out):
                 try:

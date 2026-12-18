@@ -31,7 +31,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from datasets.chat.tokenizer import SovereignTokenizer
-from datasets.pretrain.pipeline import iter_pretrain_manifest
+from datasets.pretrain.pipeline import atomic_replace_file, iter_pretrain_manifest
 from training.common.checkpoint import compute_file_sha256
 from training.pretrain.config_validator import (
     DEFAULT_PRETRAIN_CONFIG_PATH,
@@ -90,9 +90,11 @@ def build_pretrain_tokenizer(
     doc_ids: List[str] = []
     doc_count = 0
     total_utf8_bytes = 0
-    effective_base = base_dir or (
-        PROJECT_ROOT if resolved_train.startswith(PROJECT_ROOT) else os.path.dirname(os.path.dirname(resolved_train))
-    )
+    try:
+        in_repo = os.path.commonpath([PROJECT_ROOT, resolved_train]) == PROJECT_ROOT
+    except ValueError:
+        in_repo = False
+    effective_base = base_dir or (PROJECT_ROOT if in_repo else os.path.dirname(os.path.dirname(resolved_train)))
 
     def _stream_verified_train_texts() -> Iterator[str]:
         nonlocal doc_count, total_utf8_bytes
@@ -172,7 +174,7 @@ def build_pretrain_tokenizer(
         for probe in ("Hello World!", "def f(x): return x + 1", "सॉवरेन प्रीट्रेनिंग"):
             if reloaded.decode_tokens(reloaded.encode_text(probe)) != probe:
                 raise PretrainTokenizerBuildError("Atomic save verification failed: UTF-8 round-trip mismatch.")
-        os.replace(tmp_tok_path, resolved_out)
+        atomic_replace_file(tmp_tok_path, resolved_out)
     finally:
         if os.path.exists(tmp_tok_path):
             try:

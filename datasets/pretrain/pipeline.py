@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
@@ -68,6 +69,31 @@ def _read_jsonl(path: str) -> List[Dict[str, Any]]:
     return list(_iter_jsonl_raw(path))
 
 
+def atomic_replace_file(
+    tmp_path: str,
+    target_path: str,
+    *,
+    retries: int = 5,
+    base_delay_s: float = 0.02,
+) -> None:
+    """
+    Atomically replaces target_path with tmp_path, retrying briefly on transient
+    Windows PermissionError (e.g., AV/indexer holding a newly written temp file).
+    """
+    last_exc: Optional[OSError] = None
+    for attempt in range(max(1, retries)):
+        try:
+            os.replace(tmp_path, target_path)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if os.name != "nt" or attempt + 1 >= retries:
+                raise
+            time.sleep(base_delay_s * (attempt + 1))
+    if last_exc is not None:
+        raise last_exc
+
+
 def _atomic_write_jsonl(path: str, records: List[Dict[str, Any]]) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp_path = f"{path}.tmp_{os.getpid()}"
@@ -77,7 +103,7 @@ def _atomic_write_jsonl(path: str, records: List[Dict[str, Any]]) -> None:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, path)
+        atomic_replace_file(tmp_path, path)
     finally:
         if os.path.exists(tmp_path):
             try:
@@ -193,7 +219,7 @@ class PretrainCorpusPipeline:
                     wf.write(raw_bytes)
                     wf.flush()
                     os.fsync(wf.fileno())
-                os.replace(tmp_abs, snap_abs)
+                atomic_replace_file(tmp_abs, snap_abs)
             finally:
                 if os.path.exists(tmp_abs):
                     try:
@@ -480,7 +506,7 @@ class PretrainCorpusPipeline:
                 json.dump(summary, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_p, self.provenance_path)
+            atomic_replace_file(tmp_p, self.provenance_path)
         finally:
             if os.path.exists(tmp_p):
                 try:

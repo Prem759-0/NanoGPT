@@ -33,7 +33,7 @@ import torch
 from torch.utils.data import Dataset
 
 from datasets.chat.tokenizer import SovereignTokenizer
-from datasets.pretrain.pipeline import iter_pretrain_manifest
+from datasets.pretrain.pipeline import atomic_replace_file, iter_pretrain_manifest
 from training.common.checkpoint import compute_file_sha256
 
 SHARD_SCHEMA_VERSION = "moon_pretrain_mmap_shards_v1"
@@ -48,7 +48,7 @@ def _atomic_write_json(path: str, data: Dict[str, Any]) -> None:
             json.dump(data, f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        atomic_replace_file(tmp, path)
     finally:
         if os.path.exists(tmp):
             try:
