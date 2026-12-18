@@ -123,8 +123,8 @@ def build_pretrain_shards(
         cur_tok_sha.update(tb)
         cur_doc_sha.update(db)
         shard_token_count += len(tok_buf)
-        tok_buf.clear()
-        doc_buf.clear()
+        del tok_buf[:]
+        del doc_buf[:]
 
     def _close_shard() -> None:
         nonlocal shard_idx
