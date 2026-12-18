@@ -544,6 +544,7 @@ def audit_pretrain_corpus(
     total_utf8_bytes = 0
     total_tokens = 0
     complete_provenance_docs = 0
+    approved_human_verified_license_docs = 0
     snapshots_verified = 0
     snapshots_expected = 0
     exact_duplicates_in_approved = 0
@@ -584,6 +585,14 @@ def audit_pretrain_corpus(
                 complete_provenance_docs += 1
                 if has_snap:
                     snapshots_verified += 1
+                rec_ev = rec.get("license_evidence")
+                if (
+                    isinstance(rec_ev, dict)
+                    and rec_ev.get("evidence_url")
+                    and rec_ev.get("evidence_excerpt")
+                    and rec_ev.get("human_verified") is True
+                ):
+                    approved_human_verified_license_docs += 1
 
             txt = rec.get("text", "")
             b_len = len(txt.encode("utf-8"))
@@ -621,14 +630,19 @@ def audit_pretrain_corpus(
             "tokens": sp_tokens if tokenizer is not None else None,
         }
 
-    # Streaming scan of staging & rejected counts + license evidence count
+    # Streaming scan of staging & rejected counts:
+    # Distinguish metadata merely attached at intake from human-verified license evidence.
     pending_count = 0
-    candidates_with_license_evidence = 0
+    candidates_with_attached_license_evidence = 0
+    candidates_with_human_verified_license_evidence = 0
     for cand in _iter_jsonl_raw(os.path.join(staging_dir, "candidates.jsonl")):
         pending_count += 1
         ev = cand.get("license_evidence")
-        if isinstance(ev, dict) and ev.get("evidence_url") and ev.get("evidence_excerpt"):
-            candidates_with_license_evidence += 1
+        has_attached = isinstance(ev, dict) and bool(ev.get("evidence_url")) and bool(ev.get("evidence_excerpt"))
+        if has_attached:
+            candidates_with_attached_license_evidence += 1
+            if ev.get("human_verified") is True:
+                candidates_with_human_verified_license_evidence += 1
 
     rejected_count = sum(1 for _ in _iter_jsonl_raw(os.path.join(staging_dir, "rejected.jsonl")))
 
@@ -647,22 +661,38 @@ def audit_pretrain_corpus(
     near_dup_report = lsh.audit_all_indexed_pairs()
     near_dup_count = int(near_dup_report["detected_count"])
 
+    if total_approved_docs == 0:
+        snapshot_status = "NOT_APPLICABLE_NO_APPROVED_DOCS"
+        snapshot_verified_pct: Optional[float] = None
+    elif snapshots_expected == 0:
+        snapshot_status = "NOT_APPLICABLE_NO_SNAPSHOT_REFS"
+        snapshot_verified_pct = None
+    elif snapshots_verified == snapshots_expected:
+        snapshot_status = "VERIFIED"
+        snapshot_verified_pct = 100.0
+    else:
+        snapshot_status = "PARTIAL_OR_FAILED"
+        snapshot_verified_pct = round((snapshots_verified / snapshots_expected) * 100.0, 2)
+
     return {
-        "schema_version": "moon_pretrain_corpus_audit_v2",
+        "schema_version": "moon_pretrain_corpus_audit_v3",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
         "approved_documents": total_approved_docs,
         "pending_review_documents": pending_count,
-        "candidates_with_verified_license_evidence": candidates_with_license_evidence,
+        "candidates_with_attached_license_evidence": candidates_with_attached_license_evidence,
+        "candidates_with_human_verified_license_evidence": candidates_with_human_verified_license_evidence,
+        "approved_docs_with_human_verified_license_evidence": approved_human_verified_license_docs,
         "rejected_documents": rejected_count,
         "total_utf8_bytes": total_utf8_bytes,
         "total_tokens": total_tokens if tokenizer is not None else None,
         "provenance_completeness_pct": round((complete_provenance_docs / max(1, total_approved_docs)) * 100.0, 2)
         if total_approved_docs > 0
-        else 0.0,
-        "immutable_snapshots_verified_pct": round((snapshots_verified / max(1, snapshots_expected)) * 100.0, 2)
-        if snapshots_expected > 0
-        else (100.0 if total_approved_docs == 0 else 0.0),
+        else None,
+        "immutable_snapshots_verification_status": snapshot_status,
+        "immutable_snapshots_expected": snapshots_expected,
+        "immutable_snapshots_verified_count": snapshots_verified,
+        "immutable_snapshots_verified_pct": snapshot_verified_pct,
         "split_breakdown": split_stats,
         "license_distribution": dict(license_counts),
         "domain_distribution": dict(domain_counts),

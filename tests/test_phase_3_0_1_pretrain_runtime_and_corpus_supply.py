@@ -409,7 +409,9 @@ class TestPhase301PretrainRuntimeAndCorpusSupply(unittest.TestCase):
         )
         self.assertEqual(audit["near_duplicates"]["method"], "deterministic_minhash_lsh_two_stage")
         self.assertIn("approximate", audit["near_duplicates"]["limitations_note"].lower())
+        self.assertEqual(audit["immutable_snapshots_verification_status"], "VERIFIED")
         self.assertEqual(audit["immutable_snapshots_verified_pct"], 100.0)
+        self.assertEqual(audit["approved_docs_with_human_verified_license_evidence"], 5)
         self.assertTrue(audit["clean_zero_leakage"])
 
     def test_04_immutable_snapshots_license_evidence_and_non_generative_adapters(self):
@@ -450,6 +452,23 @@ class TestPhase301PretrainRuntimeAndCorpusSupply(unittest.TestCase):
 
         # Approved manifest must still be empty until explicit human review!
         self.assertFalse(os.path.exists(pipe.manifest_path("train")))
+
+        # Audit with 0 approved docs must report N/A (None), NOT 100% snapshots verified,
+        # and distinguish attached license evidence from human-verified evidence.
+        pre_audit = audit_pretrain_corpus(
+            manifests_dir=manifests,
+            staging_dir=staging,
+            base_dir=self.tmp_dir,
+            require_snapshots=True,
+        )
+        self.assertEqual(pre_audit["approved_documents"], 0)
+        self.assertEqual(pre_audit["immutable_snapshots_verification_status"], "NOT_APPLICABLE_NO_APPROVED_DOCS")
+        self.assertIsNone(pre_audit["immutable_snapshots_verified_pct"])
+        self.assertIsNone(pre_audit["provenance_completeness_pct"])
+        self.assertEqual(pre_audit["candidates_with_attached_license_evidence"], 1)
+        self.assertEqual(pre_audit["candidates_with_human_verified_license_evidence"], 0)
+        self.assertEqual(pre_audit["approved_docs_with_human_verified_license_evidence"], 0)
+        self.assertNotIn("candidates_with_verified_license_evidence", pre_audit)
 
         # SPDX mismatch must fail closed
         with self.assertRaises(ValueError):
@@ -517,6 +536,17 @@ class TestPhase301PretrainRuntimeAndCorpusSupply(unittest.TestCase):
         )
         self.assertEqual(approved_wiki["approval_status"], APPROVAL_STATUS_APPROVED)
         self.assertTrue(approved_wiki["license_evidence"]["human_verified"])
+
+        post_audit = audit_pretrain_corpus(
+            manifests_dir=manifests,
+            staging_dir=staging,
+            base_dir=self.tmp_dir,
+            require_snapshots=True,
+        )
+        self.assertEqual(post_audit["immutable_snapshots_verification_status"], "VERIFIED")
+        self.assertEqual(post_audit["immutable_snapshots_verified_pct"], 100.0)
+        self.assertEqual(post_audit["approved_docs_with_human_verified_license_evidence"], 1)
+        self.assertEqual(post_audit["candidates_with_human_verified_license_evidence"], 0)
 
     def test_05_trainer_scheduling_atomicity_rng_resume_and_guards(self):
         """
@@ -661,6 +691,17 @@ class TestPhase301PretrainRuntimeAndCorpusSupply(unittest.TestCase):
         self.assertFalse(rep["training_engine_readiness"]["ready_to_execute_production_training"])
         self.assertEqual(rep["stage_a_pretraining"]["approved_documents"], 0)
         self.assertEqual(rep["stage_a_pretraining"]["status"], "PRETRAIN_DATA_INSUFFICIENT")
+        self.assertEqual(
+            rep["stage_a_pretraining"]["immutable_snapshots_verification_status"],
+            "NOT_APPLICABLE_NO_APPROVED_DOCS",
+        )
+        self.assertIsNone(rep["stage_a_pretraining"]["immutable_snapshots_verified_pct"])
+        self.assertIsNone(rep["stage_a_pretraining"]["provenance_completeness_pct"])
+        self.assertIn("candidates_with_attached_license_evidence", rep["corpus_supply_chain"])
+        self.assertIn("candidates_with_human_verified_license_evidence", rep["corpus_supply_chain"])
+        self.assertIn("approved_docs_with_human_verified_license_evidence", rep["corpus_supply_chain"])
+        self.assertNotIn("candidates_with_verified_license_evidence", rep["corpus_supply_chain"])
+        self.assertNotIn("candidates_with_verified_license_evidence", rep["stage_a_pretraining"])
         self.assertEqual(rep["stage_a_pretraining"]["targets"]["pilot_min_docs"], 1000)
         self.assertEqual(rep["stage_a_pretraining"]["targets"]["pilot_min_tokens"], 5000000)
         self.assertEqual(rep["stage_b_chat_sft"]["approved_genuine_records"], 22)

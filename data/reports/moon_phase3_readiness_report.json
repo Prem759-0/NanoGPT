@@ -1,6 +1,6 @@
 {
   "schema_version": "moon_phase3_honest_readiness_v2",
-  "generated_at_utc": "2026-12-08T09:19:36.578653+00:00",
+  "generated_at_utc": "2026-12-18T18:29:23.332692+00:00",
   "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "owner_authorization": {
     "authorized_by_prem": false,
@@ -15,7 +15,9 @@
   "corpus_supply_chain": {
     "downloaded_raw_source_cache_files": 20,
     "raw_source_candidates_in_staging": 0,
-    "candidates_with_verified_license_evidence": 0,
+    "candidates_with_attached_license_evidence": 0,
+    "candidates_with_human_verified_license_evidence": 0,
+    "approved_docs_with_human_verified_license_evidence": 0,
     "immutable_raw_snapshots_on_disk": 0,
     "pending_human_review": 20,
     "approved_train_documents": 0,
@@ -30,7 +32,9 @@
     "approved_val_documents": 0,
     "approved_test_documents": 0,
     "pending_review_documents": 0,
-    "candidates_with_verified_license_evidence": 0,
+    "candidates_with_attached_license_evidence": 0,
+    "candidates_with_human_verified_license_evidence": 0,
+    "approved_docs_with_human_verified_license_evidence": 0,
     "rejected_documents": 0,
     "approved_utf8_bytes": 0,
     "actual_tokenizer_derived_tokens": null,
@@ -69,8 +73,11 @@
     },
     "near_duplicates_detected": 0,
     "document_level_cross_split_leakage": 0,
-    "provenance_completeness_pct": 0.0,
-    "immutable_snapshots_verified_pct": 100.0,
+    "provenance_completeness_pct": null,
+    "immutable_snapshots_verification_status": "NOT_APPLICABLE_NO_APPROVED_DOCS",
+    "immutable_snapshots_expected": 0,
+    "immutable_snapshots_verified_count": 0,
+    "immutable_snapshots_verified_pct": null,
     "targets": {
       "pilot_min_docs": 1000,
       "pilot_min_tokens": 5000000,
