@@ -165,6 +165,62 @@ def generate_honest_readiness_report(
         else 0
     )
 
+    catalog_path = os.path.join(base_dir, "datasets", "pretrain", "sources", "pretrain_source_catalog.json")
+    catalog_entries_total = 0
+    source_urls_discovered = 0
+    deferred_catalog_entries = 0
+    if os.path.isfile(catalog_path):
+        try:
+            with open(catalog_path, "r", encoding="utf-8") as cf:
+                cat = json.load(cf)
+            c_sources = cat.get("sources", [])
+            catalog_entries_total = len(c_sources)
+            source_urls_discovered = sum(1 for e in c_sources if str(e.get("status", "ENABLED")).upper() != "DEFERRED")
+            deferred_catalog_entries = sum(1 for e in c_sources if str(e.get("status", "ENABLED")).upper() == "DEFERRED")
+        except Exception:
+            pass
+
+    acq_report_path = os.path.join(base_dir, "data", "reports", "phase_3_1_acquisition_report.json")
+    acq_summary: Dict[str, Any] = {
+        "report_present": False,
+        "download_attempts": 0,
+        "successfully_downloaded_new": 0,
+        "skipped_idempotent": 0,
+        "failed_downloads": 0,
+        "staged_candidates_total": 0,
+        "staged_candidates_requiring_share_alike_review": 0,
+        "staged_exact_duplicates": 0,
+        "staged_near_duplicates_detected": 0,
+        "errors_count": 0,
+    }
+    if os.path.isfile(acq_report_path):
+        try:
+            with open(acq_report_path, "r", encoding="utf-8") as af:
+                ar = json.load(af)
+            acq_summary = {
+                "report_present": True,
+                "report_path": "data/reports/phase_3_1_acquisition_report.json",
+                "generated_at_utc": ar.get("generated_at_utc"),
+                "download_attempts": int(ar.get("download_attempts", 0)),
+                "successfully_downloaded_new": int(ar.get("successfully_downloaded_new", 0)),
+                "skipped_idempotent": int(ar.get("skipped_idempotent", 0)),
+                "failed_downloads": int(ar.get("failed_downloads", 0)),
+                "staged_candidates_total": int(ar.get("staged_candidates_total", 0)),
+                "staged_utf8_bytes": int(ar.get("staged_utf8_bytes", 0)),
+                "staged_candidates_with_attached_license_evidence": int(ar.get("staged_candidates_with_attached_license_evidence", 0)),
+                "staged_candidates_with_human_verified_license_evidence": int(ar.get("staged_candidates_with_human_verified_license_evidence", 0)),
+                "staged_candidates_requiring_share_alike_review": int(ar.get("staged_candidates_requiring_share_alike_review", 0)),
+                "staged_language_distribution": ar.get("staged_language_distribution", {}),
+                "staged_domain_distribution": ar.get("staged_domain_distribution", {}),
+                "staged_license_distribution": ar.get("staged_license_distribution", {}),
+                "staged_exact_duplicates": int(ar.get("staged_exact_duplicates", 0)),
+                "staged_near_duplicates_detected": int((ar.get("staged_near_duplicates") or {}).get("detected_count", 0)),
+                "errors_count": len(ar.get("errors", [])),
+                "note": "Reflects last recorded acquisition ledger; live approved manifests remain separate.",
+            }
+        except Exception:
+            pass
+
     pt_approved = pretrain_audit["approved_documents"]
     pt_tokens = pretrain_audit["total_tokens"] if (pt_tok_present and pretrain_audit["total_tokens"] is not None) else 0
     pt_min_docs = int(pt_targets.get("pilot_min_docs", 1000))
@@ -225,10 +281,14 @@ def generate_honest_readiness_report(
             ),
         },
         "corpus_supply_chain": {
+            "source_catalog_entries": catalog_entries_total,
+            "source_urls_discovered": source_urls_discovered,
+            "deferred_catalog_entries": deferred_catalog_entries,
             "downloaded_raw_source_cache_files": downloaded_raw_cache_files,
             "raw_source_candidates_in_staging": pretrain_audit["pending_review_documents"],
             "candidates_with_attached_license_evidence": pretrain_audit["candidates_with_attached_license_evidence"],
             "candidates_with_human_verified_license_evidence": pretrain_audit["candidates_with_human_verified_license_evidence"],
+            "candidates_requiring_share_alike_review": pretrain_audit["candidates_requiring_share_alike_review"],
             "approved_docs_with_human_verified_license_evidence": pretrain_audit["approved_docs_with_human_verified_license_evidence"],
             "immutable_raw_snapshots_on_disk": snapshots_on_disk,
             "pending_human_review": pretrain_audit["pending_review_documents"] + chat_prog["review_queue"]["pending_review_count"],
@@ -236,6 +296,7 @@ def generate_honest_readiness_report(
             "approved_val_documents": sp_dist["val"]["documents"],
             "approved_test_documents": sp_dist["test"]["documents"],
             "rejected_documents": pretrain_audit["rejected_documents"],
+            "last_recorded_acquisition_run": acq_summary,
         },
         "stage_a_pretraining": {
             "status": stage_a_status,
@@ -246,6 +307,9 @@ def generate_honest_readiness_report(
             "pending_review_documents": pretrain_audit["pending_review_documents"],
             "candidates_with_attached_license_evidence": pretrain_audit["candidates_with_attached_license_evidence"],
             "candidates_with_human_verified_license_evidence": pretrain_audit["candidates_with_human_verified_license_evidence"],
+            "candidates_requiring_share_alike_review": pretrain_audit["candidates_requiring_share_alike_review"],
+            "pending_language_distribution": pretrain_audit["pending_language_distribution"],
+            "pending_domain_distribution": pretrain_audit["pending_domain_distribution"],
             "approved_docs_with_human_verified_license_evidence": pretrain_audit["approved_docs_with_human_verified_license_evidence"],
             "rejected_documents": pretrain_audit["rejected_documents"],
             "approved_utf8_bytes": pretrain_audit["total_utf8_bytes"],

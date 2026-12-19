@@ -434,6 +434,10 @@ class TestPhase301PretrainRuntimeAndCorpusSupply(unittest.TestCase):
                 "title": "Binary search algorithm",
                 "revision": "1390001234",
                 "timestamp": "2026-11-20T00:00:00Z",
+                "license": {
+                    "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.en",
+                    "title": "Creative Commons Attribution-Share Alike 4.0",
+                },
                 "extract": "In computer science, binary search finds the position of a target value within a sorted array by halving intervals iteratively.",
             }
         ).encode("utf-8")

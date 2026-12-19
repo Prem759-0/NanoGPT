@@ -1,6 +1,6 @@
 {
   "schema_version": "moon_phase3_honest_readiness_v2",
-  "generated_at_utc": "2026-12-18T18:29:23.332692+00:00",
+  "generated_at_utc": "2026-12-19T17:11:05.842436+00:00",
   "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
   "owner_authorization": {
     "authorized_by_prem": false,
@@ -13,17 +13,56 @@
     "pilot_vs_frontier_distinction": "Passing Stage B pilot minimums (500 records / 100,000 supervised tokens) or Stage A pilot minimums (1,000 docs / 5,000,000 tokens) validates pipeline engineering only. Competent base-model language capability requires ~500,000,000+ curated Stage A tokens before instruction SFT."
   },
   "corpus_supply_chain": {
+    "source_catalog_entries": 101,
+    "source_urls_discovered": 100,
+    "deferred_catalog_entries": 1,
     "downloaded_raw_source_cache_files": 20,
-    "raw_source_candidates_in_staging": 0,
-    "candidates_with_attached_license_evidence": 0,
+    "raw_source_candidates_in_staging": 100,
+    "candidates_with_attached_license_evidence": 100,
     "candidates_with_human_verified_license_evidence": 0,
+    "candidates_requiring_share_alike_review": 74,
     "approved_docs_with_human_verified_license_evidence": 0,
-    "immutable_raw_snapshots_on_disk": 0,
-    "pending_human_review": 20,
+    "immutable_raw_snapshots_on_disk": 100,
+    "pending_human_review": 120,
     "approved_train_documents": 0,
     "approved_val_documents": 0,
     "approved_test_documents": 0,
-    "rejected_documents": 0
+    "rejected_documents": 0,
+    "last_recorded_acquisition_run": {
+      "report_present": true,
+      "report_path": "data/reports/phase_3_1_acquisition_report.json",
+      "generated_at_utc": "2026-12-19T17:10:08.038020+00:00",
+      "download_attempts": 100,
+      "successfully_downloaded_new": 22,
+      "skipped_idempotent": 78,
+      "failed_downloads": 0,
+      "staged_candidates_total": 100,
+      "staged_utf8_bytes": 2502616,
+      "staged_candidates_with_attached_license_evidence": 100,
+      "staged_candidates_with_human_verified_license_evidence": 0,
+      "staged_candidates_requiring_share_alike_review": 74,
+      "staged_language_distribution": {
+        "en": 76,
+        "hi": 24
+      },
+      "staged_domain_distribution": {
+        "computer_science": 36,
+        "mathematics": 20,
+        "physics": 16,
+        "biology": 14,
+        "general_technical": 14
+      },
+      "staged_license_distribution": {
+        "BSD-3-Clause": 18,
+        "MIT": 5,
+        "Apache-2.0": 3,
+        "CC-BY-SA-4.0": 74
+      },
+      "staged_exact_duplicates": 0,
+      "staged_near_duplicates_detected": 0,
+      "errors_count": 0,
+      "note": "Reflects last recorded acquisition ledger; live approved manifests remain separate."
+    }
   },
   "stage_a_pretraining": {
     "status": "PRETRAIN_DATA_INSUFFICIENT",
@@ -31,9 +70,21 @@
     "approved_train_documents": 0,
     "approved_val_documents": 0,
     "approved_test_documents": 0,
-    "pending_review_documents": 0,
-    "candidates_with_attached_license_evidence": 0,
+    "pending_review_documents": 100,
+    "candidates_with_attached_license_evidence": 100,
     "candidates_with_human_verified_license_evidence": 0,
+    "candidates_requiring_share_alike_review": 74,
+    "pending_language_distribution": {
+      "en": 76,
+      "hi": 24
+    },
+    "pending_domain_distribution": {
+      "computer_science": 36,
+      "mathematics": 20,
+      "physics": 16,
+      "biology": 14,
+      "general_technical": 14
+    },
     "approved_docs_with_human_verified_license_evidence": 0,
     "rejected_documents": 0,
     "approved_utf8_bytes": 0,

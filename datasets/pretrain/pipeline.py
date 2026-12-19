@@ -631,18 +631,28 @@ def audit_pretrain_corpus(
         }
 
     # Streaming scan of staging & rejected counts:
-    # Distinguish metadata merely attached at intake from human-verified license evidence.
+    # Distinguish metadata merely attached at intake from human-verified license evidence
+    # and track share-alike items needing additional legal review.
     pending_count = 0
     candidates_with_attached_license_evidence = 0
     candidates_with_human_verified_license_evidence = 0
+    candidates_requiring_share_alike_review = 0
+    pending_lang_counts: Counter[str] = Counter()
+    pending_domain_counts: Counter[str] = Counter()
     for cand in _iter_jsonl_raw(os.path.join(staging_dir, "candidates.jsonl")):
         pending_count += 1
+        pending_lang_counts[str(cand.get("language", "unspecified"))] += 1
+        pending_domain_counts[str(cand.get("domain", "unspecified"))] += 1
         ev = cand.get("license_evidence")
         has_attached = isinstance(ev, dict) and bool(ev.get("evidence_url")) and bool(ev.get("evidence_excerpt"))
         if has_attached:
             candidates_with_attached_license_evidence += 1
             if ev.get("human_verified") is True:
                 candidates_with_human_verified_license_evidence += 1
+        if cand.get("share_alike_required") is True or (
+            isinstance(ev, dict) and ev.get("share_alike_review_required") is True
+        ):
+            candidates_requiring_share_alike_review += 1
 
     rejected_count = sum(1 for _ in _iter_jsonl_raw(os.path.join(staging_dir, "rejected.jsonl")))
 
@@ -682,6 +692,9 @@ def audit_pretrain_corpus(
         "pending_review_documents": pending_count,
         "candidates_with_attached_license_evidence": candidates_with_attached_license_evidence,
         "candidates_with_human_verified_license_evidence": candidates_with_human_verified_license_evidence,
+        "candidates_requiring_share_alike_review": candidates_requiring_share_alike_review,
+        "pending_language_distribution": dict(pending_lang_counts),
+        "pending_domain_distribution": dict(pending_domain_counts),
         "approved_docs_with_human_verified_license_evidence": approved_human_verified_license_docs,
         "rejected_documents": rejected_count,
         "total_utf8_bytes": total_utf8_bytes,

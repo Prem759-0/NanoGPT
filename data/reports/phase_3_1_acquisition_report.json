@@ -1,0 +1,1122 @@
+{
+  "schema_version": "moon_phase3_1_acquisition_report_v1",
+  "generated_at_utc": "2026-12-19T17:10:08.038020+00:00",
+  "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
+  "catalog_path": "datasets/pretrain/sources/pretrain_source_catalog.json",
+  "catalog_entries_total": 101,
+  "source_urls_discovered": 100,
+  "deferred_entries": 1,
+  "download_attempts": 100,
+  "successfully_downloaded_new": 22,
+  "skipped_idempotent": 78,
+  "failed_downloads": 0,
+  "staged_candidates_total": 100,
+  "staged_utf8_bytes": 2502616,
+  "staged_candidates_with_attached_license_evidence": 100,
+  "staged_candidates_with_human_verified_license_evidence": 0,
+  "staged_candidates_requiring_share_alike_review": 74,
+  "staged_language_distribution": {
+    "en": 76,
+    "hi": 24
+  },
+  "staged_domain_distribution": {
+    "computer_science": 36,
+    "mathematics": 20,
+    "physics": 16,
+    "biology": 14,
+    "general_technical": 14
+  },
+  "staged_license_distribution": {
+    "BSD-3-Clause": 18,
+    "MIT": 5,
+    "Apache-2.0": 3,
+    "CC-BY-SA-4.0": 74
+  },
+  "staged_exact_duplicates": 0,
+  "staged_near_duplicates": {
+    "method": "deterministic_minhash_lsh_two_stage",
+    "num_minhash_permutations": 120,
+    "lsh_bands": 20,
+    "lsh_rows_per_band": 6,
+    "threshold": 0.85,
+    "documents_indexed": 100,
+    "candidate_pairs_evaluated": 0,
+    "detected_count": 0,
+    "pairs": [],
+    "limitations_note": "Sub-linear MinHash LSH (20 bands x 6 rows) provides ~99.99% recall at Jaccard >= 0.85 without O(N^2) full-text loading, but is approximate rather than mathematically exhaustive."
+  },
+  "approved_documents": 0,
+  "rejected_documents": 0,
+  "errors": [],
+  "items": [
+    {
+      "doc_id": "gutenberg_deferred_policy_placeholder",
+      "adapter": "project_gutenberg",
+      "status": "DEFERRED",
+      "reason": "Deferred pending India/non-US copyright review and Project Gutenberg bulk-access terms."
+    },
+    {
+      "doc_id": "gh_flask_appcontext",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_flask_async",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_flask_blueprints",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_flask_cli",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_flask_config",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_flask_debugging",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_flask_design",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "doc_id": "gh_httpx_async",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    {
+      "doc_id": "gh_httpx_compat",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    {
+      "doc_id": "gh_httpx_exceptions",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    {
+      "doc_id": "gh_httpx_http2",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    {
+      "doc_id": "gh_httpx_envvars",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+    },
+    {
+      "doc_id": "gh_fastapi_bg_tasks",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_be154114d8e42cb8700f6da5e674581ee45acca0"
+    },
+    {
+      "doc_id": "gh_fastapi_bigger_apps",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_be154114d8e42cb8700f6da5e674581ee45acca0"
+    },
+    {
+      "doc_id": "gh_fastapi_body_fields",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_be154114d8e42cb8700f6da5e674581ee45acca0"
+    },
+    {
+      "doc_id": "gh_fastapi_body_nested",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_be154114d8e42cb8700f6da5e674581ee45acca0"
+    },
+    {
+      "doc_id": "gh_fastapi_body_updates",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_be154114d8e42cb8700f6da5e674581ee45acca0"
+    },
+    {
+      "doc_id": "gh_requests_advanced",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+    },
+    {
+      "doc_id": "gh_requests_auth",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+    },
+    {
+      "doc_id": "gh_requests_quickstart",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+    },
+    {
+      "doc_id": "gh_sklearn_biclustering",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_6ba62a10e1e43b1ae03cdf6af56486d9b0bd84ad"
+    },
+    {
+      "doc_id": "gh_sklearn_calibration",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_6ba62a10e1e43b1ae03cdf6af56486d9b0bd84ad"
+    },
+    {
+      "doc_id": "gh_sklearn_clustering",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_6ba62a10e1e43b1ae03cdf6af56486d9b0bd84ad"
+    },
+    {
+      "doc_id": "gh_sklearn_compose",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_6ba62a10e1e43b1ae03cdf6af56486d9b0bd84ad"
+    },
+    {
+      "doc_id": "gh_sklearn_covariance",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_6ba62a10e1e43b1ae03cdf6af56486d9b0bd84ad"
+    },
+    {
+      "doc_id": "gh_sklearn_cross_decomp",
+      "adapter": "github_pinned_commit_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "commit_6ba62a10e1e43b1ae03cdf6af56486d9b0bd84ad"
+    },
+    {
+      "doc_id": "wiki_en_binary_search",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392063363"
+    },
+    {
+      "doc_id": "wiki_en_hash_table",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391015496"
+    },
+    {
+      "doc_id": "wiki_en_b_tree",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1385842661"
+    },
+    {
+      "doc_id": "wiki_en_dynamic_programming",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1385371281"
+    },
+    {
+      "doc_id": "wiki_en_compiler",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1385866687"
+    },
+    {
+      "doc_id": "wiki_en_operating_system",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392281177"
+    },
+    {
+      "doc_id": "wiki_en_virtual_memory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1379030801"
+    },
+    {
+      "doc_id": "wiki_en_tcp",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390185319"
+    },
+    {
+      "doc_id": "wiki_en_public_key_crypto",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392103462"
+    },
+    {
+      "doc_id": "wiki_en_distributed_computing",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1382756877"
+    },
+    {
+      "doc_id": "wiki_en_linear_algebra",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392074793"
+    },
+    {
+      "doc_id": "wiki_en_eigenvalues",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391556562"
+    },
+    {
+      "doc_id": "wiki_en_calculus",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390622067"
+    },
+    {
+      "doc_id": "wiki_en_probability_theory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390736478"
+    },
+    {
+      "doc_id": "wiki_en_bayes_theorem",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1381079899"
+    },
+    {
+      "doc_id": "wiki_en_information_theory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391405099"
+    },
+    {
+      "doc_id": "wiki_en_fourier_transform",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390412627"
+    },
+    {
+      "doc_id": "wiki_en_graph_theory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390466718"
+    },
+    {
+      "doc_id": "wiki_en_number_theory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390320179"
+    },
+    {
+      "doc_id": "wiki_en_convex_optimization",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1375043885"
+    },
+    {
+      "doc_id": "wiki_en_thermodynamics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390709472"
+    },
+    {
+      "doc_id": "wiki_en_electromagnetism",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390736509"
+    },
+    {
+      "doc_id": "wiki_en_quantum_mechanics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390502194"
+    },
+    {
+      "doc_id": "wiki_en_special_relativity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392021910"
+    },
+    {
+      "doc_id": "wiki_en_fluid_dynamics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1385880523"
+    },
+    {
+      "doc_id": "wiki_en_semiconductor",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1387658601"
+    },
+    {
+      "doc_id": "wiki_en_optics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391452453"
+    },
+    {
+      "doc_id": "wiki_en_classical_mechanics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1382006987"
+    },
+    {
+      "doc_id": "wiki_en_maxwell_equations",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391118699"
+    },
+    {
+      "doc_id": "wiki_en_superconductivity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390699964"
+    },
+    {
+      "doc_id": "wiki_en_photosynthesis",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390736525"
+    },
+    {
+      "doc_id": "wiki_en_dna",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392106689"
+    },
+    {
+      "doc_id": "wiki_en_mitosis",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391901698"
+    },
+    {
+      "doc_id": "wiki_en_enzyme",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390020059"
+    },
+    {
+      "doc_id": "wiki_en_cellular_respiration",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390300955"
+    },
+    {
+      "doc_id": "wiki_en_neuron",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1391087152"
+    },
+    {
+      "doc_id": "wiki_en_immune_system",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390694307"
+    },
+    {
+      "doc_id": "wiki_en_protein_folding",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392327793"
+    },
+    {
+      "doc_id": "wiki_en_crispr",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1389644556"
+    },
+    {
+      "doc_id": "wiki_en_ribosome",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390276744"
+    },
+    {
+      "doc_id": "wiki_en_control_theory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1388230713"
+    },
+    {
+      "doc_id": "wiki_en_signal_processing",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1383273903"
+    },
+    {
+      "doc_id": "wiki_en_error_correction",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1388274235"
+    },
+    {
+      "doc_id": "wiki_en_database",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390736507"
+    },
+    {
+      "doc_id": "wiki_en_integrated_circuit",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1389558096"
+    },
+    {
+      "doc_id": "wiki_en_antenna_radio",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1383448072"
+    },
+    {
+      "doc_id": "wiki_en_lithium_ion_battery",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392396962"
+    },
+    {
+      "doc_id": "wiki_en_solar_cell",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1392248542"
+    },
+    {
+      "doc_id": "wiki_en_robotics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1389412634"
+    },
+    {
+      "doc_id": "wiki_en_orbital_mechanics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_1390559681"
+    },
+    {
+      "doc_id": "wiki_hi_computer_science",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_6583901"
+    },
+    {
+      "doc_id": "wiki_hi_algorithm",
+      "adapter": "wikimedia_rest_v1",
+      "status": "SKIPPED_IDEMPOTENT",
+      "revision_or_version": "oldid_5873074"
+    },
+    {
+      "doc_id": "wiki_hi_operating_system",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "computer_science",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6495193",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%AA%E0%A5%8D%E0%A4%B0%E0%A4%9A%E0%A4%BE%E0%A4%B2%E0%A4%A8_%E0%A4%A4%E0%A4%A8%E0%A5%8D%E0%A4%A4%E0%A5%8D%E0%A4%B0&oldid=6495193",
+      "raw_source_sha256": "1b046a8b67aa2fe0365b97479235b90134afa134fb7ddcd97d7f6552e807779a",
+      "normalized_content_sha256": "cb75e5e800f4764a1c03d49fd925c1c8de53b22aba695fcafcbda2681de11fd2",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/1b/1b046a8b67aa2fe0365b97479235b90134afa134fb7ddcd97d7f6552e807779a.bin",
+      "utf8_bytes": 10185,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_internet",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "computer_science",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6635737",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%85%E0%A4%82%E0%A4%A4%E0%A4%B0%E0%A4%9C%E0%A4%BE%E0%A4%B2&oldid=6635737",
+      "raw_source_sha256": "864f6da47aa69e4b5fab5d6945c7c054f21bb796ccaa0f03de64b76e9ffd6221",
+      "normalized_content_sha256": "753826b308cfdcb5894000490989eb65e91817bd02d56b34405a03091334f86b",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/86/864f6da47aa69e4b5fab5d6945c7c054f21bb796ccaa0f03de64b76e9ffd6221.bin",
+      "utf8_bytes": 113689,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_database",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "computer_science",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6346190",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%A1%E0%A5%87%E0%A4%9F%E0%A4%BE%E0%A4%AC%E0%A5%87%E0%A4%B8&oldid=6346190",
+      "raw_source_sha256": "3f1113162905d63b0b3b503c3dd7010b8d0692a42bf0d97a3ab54738a8e43d12",
+      "normalized_content_sha256": "2a07eca56921d751d71512f4fc93bd9a9613353d0bb84ef2555bf1f31b0f385b",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/3f/3f1113162905d63b0b3b503c3dd7010b8d0692a42bf0d97a3ab54738a8e43d12.bin",
+      "utf8_bytes": 7139,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_mathematics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "mathematics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6504743",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%97%E0%A4%A3%E0%A4%BF%E0%A4%A4&oldid=6504743",
+      "raw_source_sha256": "5ee33267282f720c33bc15df3f1969af48811809fc6a11c71f99e3b9f52a5b31",
+      "normalized_content_sha256": "24fa9a0d4f89e7f6684deddaa8765e78c350edfc97cfe9aec48e194d1f17dd8d",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/5e/5ee33267282f720c33bc15df3f1969af48811809fc6a11c71f99e3b9f52a5b31.bin",
+      "utf8_bytes": 21846,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_algebra",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "mathematics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6609279",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%AC%E0%A5%80%E0%A4%9C%E0%A4%97%E0%A4%A3%E0%A4%BF%E0%A4%A4&oldid=6609279",
+      "raw_source_sha256": "ea8397cdea8aee61ab2f6fb73315f10d5d34c96d4c41164b537b08f350065c01",
+      "normalized_content_sha256": "e3609991e0a3fa6cadbd0280a0cb982b84c1887ce2a66648b4d018bd6981e944",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/ea/ea8397cdea8aee61ab2f6fb73315f10d5d34c96d4c41164b537b08f350065c01.bin",
+      "utf8_bytes": 31749,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_calculus",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "mathematics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6651945",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%95%E0%A4%B2%E0%A4%A8&oldid=6651945",
+      "raw_source_sha256": "862505017893335a885aeaff7d0d3d5b2da352abe9531b5aabe10e9b0a382163",
+      "normalized_content_sha256": "5cc495bff61532f83fe48ea5ce22827fa7f580ebfa9607a8da7e837e6a3ca835",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/86/862505017893335a885aeaff7d0d3d5b2da352abe9531b5aabe10e9b0a382163.bin",
+      "utf8_bytes": 14078,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_geometry",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "mathematics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_5916454",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%9C%E0%A5%8D%E0%A4%AF%E0%A4%BE%E0%A4%AE%E0%A4%BF%E0%A4%A4%E0%A4%BF&oldid=5916454",
+      "raw_source_sha256": "ad7ed79511618cd2ff8c38e58c15f86687269a41ee9d902a69044580b00725fc",
+      "normalized_content_sha256": "0ede9c3851f99e7dc34a4199a83c803a88b36c7904d11e001179ecbc80b27bd6",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/ad/ad7ed79511618cd2ff8c38e58c15f86687269a41ee9d902a69044580b00725fc.bin",
+      "utf8_bytes": 27288,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_trigonometry",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "mathematics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6508389",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%A4%E0%A5%8D%E0%A4%B0%E0%A4%BF%E0%A4%95%E0%A5%8B%E0%A4%A3%E0%A4%AE%E0%A4%BF%E0%A4%A4%E0%A4%BF&oldid=6508389",
+      "raw_source_sha256": "51871237813ae8bdc939e1633df59b07bde08d16f706a3980aa66b6b9f4f3d8e",
+      "normalized_content_sha256": "80e5cb6b27a71a9a8728c12fde325ee1e65e2e9759048b9472cbae61fda451c8",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/51/51871237813ae8bdc939e1633df59b07bde08d16f706a3980aa66b6b9f4f3d8e.bin",
+      "utf8_bytes": 10120,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_physics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "physics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6593842",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%AD%E0%A5%8C%E0%A4%A4%E0%A4%BF%E0%A4%95_%E0%A4%B6%E0%A4%BE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%8D%E0%A4%B0&oldid=6593842",
+      "raw_source_sha256": "925fc401ad3200d973a35ed3f552b73f9f8dc20d68f3d75a7420fa1a69275687",
+      "normalized_content_sha256": "4ab1806ee13dd1ffdc608e0b1c9fe52a3d8cc91d1fc1186055f1148c5e3f4f8f",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/92/925fc401ad3200d973a35ed3f552b73f9f8dc20d68f3d75a7420fa1a69275687.bin",
+      "utf8_bytes": 13031,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_thermodynamics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "physics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6338211",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%89%E0%A4%B7%E0%A5%8D%E0%A4%AE%E0%A4%BE%E0%A4%97%E0%A4%A4%E0%A4%BF%E0%A4%95%E0%A5%80&oldid=6338211",
+      "raw_source_sha256": "96d94f5739bf2456d6aafbc5b7fb2f874bfce5a4b6ca5eb4b96f8c6e759561be",
+      "normalized_content_sha256": "2ef99d4385353946b946c139c00a5e3a0bddcc55b428b238a65ad65086573829",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/96/96d94f5739bf2456d6aafbc5b7fb2f874bfce5a4b6ca5eb4b96f8c6e759561be.bin",
+      "utf8_bytes": 11643,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_electromagnetism",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "physics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_5924602",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%B5%E0%A4%BF%E0%A4%A6%E0%A5%8D%E0%A4%AF%E0%A5%81%E0%A4%A4%E0%A5%8D%E0%A4%9A%E0%A5%81%E0%A4%AE%E0%A5%8D%E0%A4%AC%E0%A4%95%E0%A4%A4%E0%A5%8D%E0%A4%B5&oldid=5924602",
+      "raw_source_sha256": "156689213766bc38d7668e48e93c1a1d99ad16a1a8a38ec3581cca9d22748e99",
+      "normalized_content_sha256": "cbd2b045754d32a2c8e03f48801133be252f10a26461632dac5ba85d65523a05",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/15/156689213766bc38d7668e48e93c1a1d99ad16a1a8a38ec3581cca9d22748e99.bin",
+      "utf8_bytes": 4129,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_quantum_mechanics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "physics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6461770",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%AA%E0%A5%8D%E0%A4%B0%E0%A4%AE%E0%A4%BE%E0%A4%A4%E0%A5%8D%E0%A4%B0%E0%A4%BE_%E0%A4%AF%E0%A4%BE%E0%A4%A8%E0%A5%8D%E0%A4%A4%E0%A5%8D%E0%A4%B0%E0%A4%BF%E0%A4%95%E0%A5%80&oldid=6461770",
+      "raw_source_sha256": "13d171572de161d285c71699a6e10a85eed4cd367bede826d157cc5dd20351ca",
+      "normalized_content_sha256": "a59b66af84fc01f33c5d241b748d57b0c9bf0b315aca4fd66424abb79335abb7",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/13/13d171572de161d285c71699a6e10a85eed4cd367bede826d157cc5dd20351ca.bin",
+      "utf8_bytes": 8089,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_optics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "physics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6474646",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%AA%E0%A5%8D%E0%A4%B0%E0%A4%95%E0%A4%BE%E0%A4%B6%E0%A4%BF%E0%A4%95%E0%A5%80&oldid=6474646",
+      "raw_source_sha256": "05271c341a38ecb470ffead880a5c1affa8320479788e75d07329dc8a0905176",
+      "normalized_content_sha256": "4d4e59b6d86d65b891d9dafc59c54fe5879be2d7c91f20a65c376059fa56d101",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/05/05271c341a38ecb470ffead880a5c1affa8320479788e75d07329dc8a0905176.bin",
+      "utf8_bytes": 2958,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_gravity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "physics",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6654968",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%97%E0%A5%81%E0%A4%B0%E0%A5%81%E0%A4%A4%E0%A5%8D%E0%A4%B5%E0%A4%BE%E0%A4%95%E0%A4%B0%E0%A5%8D%E0%A4%B7%E0%A4%A3&oldid=6654968",
+      "raw_source_sha256": "926c51b2d87a7257e7c44753b40974addd2f9384301ca82a61168e19e7662ece",
+      "normalized_content_sha256": "c89fc61c1bc7149f17094704e021d5772d96f1b894d97d468d58f6197adf359f",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/92/926c51b2d87a7257e7c44753b40974addd2f9384301ca82a61168e19e7662ece.bin",
+      "utf8_bytes": 18711,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_biology",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "biology",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6530312",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%9C%E0%A5%80%E0%A4%B5_%E0%A4%B5%E0%A4%BF%E0%A4%9C%E0%A5%8D%E0%A4%9E%E0%A4%BE%E0%A4%A8&oldid=6530312",
+      "raw_source_sha256": "da79a3c27196fdbdde4e65c3fa718602acea06be7aae5f10006ddaec5df9edfa",
+      "normalized_content_sha256": "7340b350decd7a1fae7f31193ec1dcf22bda70d4cb5c46c7440c3675843f47af",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/da/da79a3c27196fdbdde4e65c3fa718602acea06be7aae5f10006ddaec5df9edfa.bin",
+      "utf8_bytes": 12813,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_photosynthesis",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "biology",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6633796",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%AA%E0%A5%8D%E0%A4%B0%E0%A4%95%E0%A4%BE%E0%A4%B6-%E0%A4%B8%E0%A4%82%E0%A4%B6%E0%A5%8D%E0%A4%B2%E0%A5%87%E0%A4%B7%E0%A4%A3&oldid=6633796",
+      "raw_source_sha256": "ce26c44421b513cc485738c4822150e8815d663ab3d1a5da6ff2e6e416afb78b",
+      "normalized_content_sha256": "f01ef80013973c4268ccd3dfd311321a7f701fce8b9c968e7f2bc80b2ecb19a5",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/ce/ce26c44421b513cc485738c4822150e8815d663ab3d1a5da6ff2e6e416afb78b.bin",
+      "utf8_bytes": 41893,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_dna",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "biology",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6614175",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%A1%E0%A5%80%E0%A4%91%E0%A4%95%E0%A5%8D%E0%A4%B8%E0%A5%80%E0%A4%B0%E0%A4%BE%E0%A4%87%E0%A4%AC%E0%A5%8B_%E0%A4%A8%E0%A5%8D%E0%A4%AF%E0%A5%82%E0%A4%95%E0%A5%8D%E0%A4%B2%E0%A4%BF%E0%A4%95_%E0%A4%85%E0%A4%AE%E0%A5%8D%E0%A4%B2&oldid=6614175",
+      "raw_source_sha256": "91fad72b396f3f87362d5ab11bc73c81ac3f7bcca98d49d7f728444701826d84",
+      "normalized_content_sha256": "74e4bf90480e68d1095bb41643c25d7a20830570f8dae41837c6d35b15aec838",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/91/91fad72b396f3f87362d5ab11bc73c81ac3f7bcca98d49d7f728444701826d84.bin",
+      "utf8_bytes": 4828,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_cell",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "biology",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6630659",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%95%E0%A5%8B%E0%A4%B6%E0%A4%BF%E0%A4%95%E0%A4%BE&oldid=6630659",
+      "raw_source_sha256": "789a061cfeb00427a9c0502888153911f31255896c7debc5354d5ef97b589786",
+      "normalized_content_sha256": "167e853f5ce796ac641c38c96e86199207dbf891b8e108e8b57e87770ae0f87f",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/78/789a061cfeb00427a9c0502888153911f31255896c7debc5354d5ef97b589786.bin",
+      "utf8_bytes": 25107,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_chemistry",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "general_technical",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6527064",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%B0%E0%A4%B8%E0%A4%BE%E0%A4%AF%E0%A4%A8_%E0%A4%B5%E0%A4%BF%E0%A4%9C%E0%A5%8D%E0%A4%9E%E0%A4%BE%E0%A4%A8&oldid=6527064",
+      "raw_source_sha256": "ac2b85ad5c4e03a35a83014dca988ebd5ec25cc3e265a6b2bbae99f5a1773e89",
+      "normalized_content_sha256": "1e0f01c0336628700722e7f96f8aeab457614828663379b46a751260af3cd838",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/ac/ac2b85ad5c4e03a35a83014dca988ebd5ec25cc3e265a6b2bbae99f5a1773e89.bin",
+      "utf8_bytes": 21007,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_periodic_table",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "general_technical",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6104912",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%86%E0%A4%B5%E0%A4%B0%E0%A5%8D%E0%A4%A4_%E0%A4%B8%E0%A4%BE%E0%A4%B0%E0%A4%A3%E0%A5%80&oldid=6104912",
+      "raw_source_sha256": "a948c6c70902803a7c2e94c40a7ef746ec8c97f5f61505485cc78dc11c1d1a9a",
+      "normalized_content_sha256": "03a57fc8cc55e5a658d2b57ea6c923c958015e035504058bdb2db8195821ac05",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/a9/a948c6c70902803a7c2e94c40a7ef746ec8c97f5f61505485cc78dc11c1d1a9a.bin",
+      "utf8_bytes": 11572,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_solar_system",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "general_technical",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6620332",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%B8%E0%A5%8C%E0%A4%B0_%E0%A4%AE%E0%A4%A3%E0%A5%8D%E0%A4%A1%E0%A4%B2&oldid=6620332",
+      "raw_source_sha256": "0671cd3226173fe2debcfa78a9085354491fd0e855caf61b4a99630590d46157",
+      "normalized_content_sha256": "fc6c93d604c1a7dcfb823936d898bed517bae3acd0d5cf949af56863d9bd86a6",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/06/0671cd3226173fe2debcfa78a9085354491fd0e855caf61b4a99630590d46157.bin",
+      "utf8_bytes": 28108,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    },
+    {
+      "doc_id": "wiki_hi_engineering",
+      "adapter": "wikimedia_rest_v1",
+      "status": "STAGED_PENDING_REVIEW",
+      "approval_status": "PENDING_REVIEW",
+      "language": "hi",
+      "domain": "general_technical",
+      "license_id": "CC-BY-SA-4.0",
+      "share_alike_required": true,
+      "human_verified": false,
+      "revision_or_version": "oldid_6634297",
+      "original_url": "https://hi.wikipedia.org/w/index.php?title=%E0%A4%85%E0%A4%AD%E0%A4%BF%E0%A4%AF%E0%A4%BE%E0%A4%A8%E0%A5%8D%E0%A4%A4%E0%A5%8D%E0%A4%B0%E0%A4%BF%E0%A4%95%E0%A5%80&oldid=6634297",
+      "raw_source_sha256": "ecf25a929960b6d38b0ecf176d7e2c4c783ea5a1de779194cc3d3e7c67184ff2",
+      "normalized_content_sha256": "a5e09938fe28cfdfd664352c56cdf6e403ec8fb100c9f1552f19868e78ce7763",
+      "raw_snapshot_relpath": "datasets/pretrain/snapshots/sha256/ec/ecf25a929960b6d38b0ecf176d7e2c4c783ea5a1de779194cc3d3e7c67184ff2.bin",
+      "utf8_bytes": 25270,
+      "retrieved_license_metadata": {
+        "page_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        },
+        "revision_license": {
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.hi",
+          "title": "Creative Commons Attribution-Share Alike 4.0"
+        }
+      }
+    }
+  ],
+  "disclaimer": "All acquired records remain PENDING_REVIEW with human_verified=False. Acquisition success does NOT constitute legal approval or training readiness."
+}
