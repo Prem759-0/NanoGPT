@@ -45,6 +45,7 @@ DEFAULT_MAX_RETRIES = 3
 ALLOWED_FETCH_HOSTS: FrozenSet[str] = frozenset({
     "en.wikipedia.org",
     "hi.wikipedia.org",
+    "mr.wikipedia.org",
     "simple.wikipedia.org",
     "raw.githubusercontent.com",
     "api.github.com",
@@ -54,6 +55,7 @@ ALLOWED_FETCH_HOSTS: FrozenSet[str] = frozenset({
 ALLOWED_WIKIMEDIA_HOSTS: FrozenSet[str] = frozenset({
     "en.wikipedia.org",
     "hi.wikipedia.org",
+    "mr.wikipedia.org",
     "simple.wikipedia.org",
 })
 

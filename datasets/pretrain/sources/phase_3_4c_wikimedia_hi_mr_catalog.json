@@ -1,0 +1,418 @@
+{
+  "schema_version": "moon_pretrain_source_catalog_v1",
+  "ownership_policy": "STRICT_SOVEREIGN_RANDOM_INIT_ONLY",
+  "created_for_phase": "3.4c",
+  "notes": [
+    "SEPARATE SHARE-ALIKE GROUP: genuine human-authored Hindi (hi.wikipedia.org) and Marathi (mr.wikipedia.org) educational articles.",
+    "Dynamic MediaWiki REST license validation requires CC-BY-SA-4.0 match on both page and revision metadata.",
+    "Every entry stays strictly segregated on HOLD (share_alike_required=True) pending legal compatibility review.",
+    "Zero AI translations, zero synthetic Hindi/Marathi."
+  ],
+  "sources": [
+    {
+      "doc_id": "wiki_hi_artificial_intelligence",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "कृत्रिम बुद्धिमत्ता",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_machine_learning",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "यंत्र शिक्षण",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_computer_network",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "सङ्गणक संजाल",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_programming_language",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "क्रमादेशन भाषा",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_encryption",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "बीजलेखन",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_software",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "सॉफ्टवेयर",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_data_structure",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "आंकड़ा संरचना",
+      "language": "hi",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_probability",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "प्रायिकता",
+      "language": "hi",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_statistics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "सांख्यिकी",
+      "language": "hi",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_number_theory",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "संख्या सिद्धान्त",
+      "language": "hi",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_linear_algebra",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "रैखिक बीजगणित",
+      "language": "hi",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_newton_laws",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "न्यूटन के गति नियम",
+      "language": "hi",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_relativity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "आपेक्षिकता सिद्धांत",
+      "language": "hi",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_electricity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "विद्युत",
+      "language": "hi",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_sound",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "ध्वनि",
+      "language": "hi",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_light",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "प्रकाश",
+      "language": "hi",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_atom",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "परमाणु",
+      "language": "hi",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_molecule",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "अणु",
+      "language": "hi",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_chemical_reaction",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "रासायनिक अभिक्रिया",
+      "language": "hi",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_acid",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "अम्ल",
+      "language": "hi",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_genetics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "आनुवंशिकी",
+      "language": "hi",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_evolution",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "क्रम-विकास",
+      "language": "hi",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_human_brain",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "मनुष्य का मस्तिष्क",
+      "language": "hi",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_ecosystem",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "पारिस्थितिकी तंत्र",
+      "language": "hi",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_hi_climate_change",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "जलवायु परिवर्तन",
+      "language": "hi",
+      "domain": "general_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_computer_science",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "संगणकशास्त्र",
+      "language": "mr",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_internet",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "इंटरनेट",
+      "language": "mr",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_artificial_intelligence",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "कृत्रिम बुद्धिमत्ता",
+      "language": "mr",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_algorithm",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "अल्गोरिदम",
+      "language": "mr",
+      "domain": "computer_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_mathematics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "गणित",
+      "language": "mr",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_algebra",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "बीजगणित",
+      "language": "mr",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_geometry",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "भूमिती",
+      "language": "mr",
+      "domain": "mathematics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_physics",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "भौतिकशास्त्र",
+      "language": "mr",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_gravity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "गुरुत्वाकर्षण",
+      "language": "mr",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_light",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "प्रकाश",
+      "language": "mr",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_electricity",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "विद्युत",
+      "language": "mr",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_solar_system",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "सूर्यमाला",
+      "language": "mr",
+      "domain": "physics",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_chemistry",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "रसायनशास्त्र",
+      "language": "mr",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_atom",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "अणू",
+      "language": "mr",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_periodic_table",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "आवर्त सारणी",
+      "language": "mr",
+      "domain": "chemistry",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_biology",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "जीवशास्त्र",
+      "language": "mr",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_cell",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "पेशी",
+      "language": "mr",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_dna",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "डी.एन.ए.",
+      "language": "mr",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_photosynthesis",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "प्रकाशसंश्लेषण",
+      "language": "mr",
+      "domain": "biology",
+      "expected_license_id": "CC-BY-SA-4.0"
+    },
+    {
+      "doc_id": "wiki_mr_science",
+      "adapter": "wikimedia_rest_v1",
+      "status": "ENABLED",
+      "title": "विज्ञान",
+      "language": "mr",
+      "domain": "general_science",
+      "expected_license_id": "CC-BY-SA-4.0"
+    }
+  ]
+}
