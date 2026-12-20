@@ -199,6 +199,20 @@ def classify_checkpoint(
     cfg = ckpt.get("config", {}) or ckpt.get("metadata", {})
     if not isinstance(cfg, dict):
         cfg = {}
+    meta_dict = ckpt.get("metadata", {}) if isinstance(ckpt.get("metadata"), dict) else {}
+
+    # Hard block experimental checkpoints even if copied into a production directory
+    if (
+        ckpt.get("is_experimental") is True
+        or cfg.get("is_experimental") is True
+        or meta_dict.get("is_experimental") is True
+        or ckpt.get("production_eligible") is False
+        or cfg.get("production_eligible") is False
+        or meta_dict.get("production_eligible") is False
+        or cfg.get("learning_stage") == "MOON_EXP_FIRST_MODEL_V0"
+        or meta_dict.get("learning_stage") == "MOON_EXP_FIRST_MODEL_V0"
+    ):
+        return "EXPERIMENTAL_NOT_ELIGIBLE_FOR_PRODUCTION"
 
     # Explicit test fixtures and synthetic mocks
     filename = os.path.basename(ckpt_path).lower()

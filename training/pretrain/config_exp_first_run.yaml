@@ -1,0 +1,78 @@
+# Moon AI — Experimental First Model v0 Configuration (Isolated From Production)
+# Chief ML Systems Architect: Prem Gaikwad (India)
+# Ownership Policy: STRICT_SOVEREIGN_RANDOM_INIT_ONLY
+# Learning Stage: MOON_EXP_FIRST_MODEL_V0
+# Production Eligibility: FALSE (never eligible for production promotion)
+# Authorization: Requires explicit one-shot runtime --auth-file record (absent by default).
+# Does NOT modify core.policy.AUTHORIZED_BY_PREM (remains False).
+
+learning_stage: "MOON_EXP_FIRST_MODEL_V0"
+model_track: "moon-exp-first-model-v0"
+ownership_policy: "STRICT_SOVEREIGN_RANDOM_INIT_ONLY"
+is_experimental: true
+production_eligible: false
+
+teacher_distillation:
+  enabled: false
+  strategy: "POLICY_STRICT_SOVEREIGN_ZERO_TEACHER"
+  allow_teacher_demonstrations: false
+  prohibit_teacher_checkpoint_weights: true
+
+tokenizer:
+  tokenizer_path: "models/pretrain/experimental/tokenizer.json"
+  vocab_size: 2048
+  fallback_vocab_size: 1024
+  pretokenize_mode: "unicode_chunk_v1"
+  fit_split_only: "train"
+
+model:
+  name: "moon-exp-mini-3m-v2048"
+  init_from: "scratch"
+  initialization: "random_gaussian_scratch"
+  n_layer: 4
+  n_head: 4
+  n_embd: 256
+  block_size: 256
+  vocab_size: 2048
+  dropout: 0.1
+  bias: false
+  weight_tying: true
+
+training:
+  loss_objective: "causal_next_token_all_nonpad"
+  document_boundary_isolation: true
+  sequence_packing: true
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  max_iters: 100
+  eval_interval: 25
+  eval_iters: 10
+  save_interval: 25
+  warmup_iters: 10
+  lr_decay_iters: 100
+  learning_rate: 0.0008
+  min_lr: 0.00008
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  mixed_precision: "fp16"
+  dtype: "float16"
+  seed: 1337
+
+paths:
+  train_manifest: "datasets/pretrain/manifests/pretrain_train.jsonl"
+  val_manifest: "datasets/pretrain/manifests/pretrain_val.jsonl"
+  test_manifest: "datasets/pretrain/manifests/pretrain_test.jsonl"
+  train_shard_dir: "datasets/pretrain/shards/experimental/train"
+  val_shard_dir: "datasets/pretrain/shards/experimental/val"
+  checkpoint_dir: "models/checkpoints/experimental"
+  checkpoint_name: "moon_exp_v0_latest.pt"
+  best_checkpoint_name: "moon_exp_v0_best.pt"
+  consumed_auth_dir: "models/checkpoints/experimental/.consumed_authorizations"
+
+experimental_limits:
+  max_parameters: 10000000
+  initial_max_iters: 100
+  resume_max_iters_hard_cap: 200
+  note: "Initial experimental run capped at 100 optimizer steps. Any extension up to 200 requires a separate resume authorization bound to the exact checkpoint SHA-256."
