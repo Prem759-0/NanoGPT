@@ -15,11 +15,17 @@ import unittest
 
 from core import policy
 from datasets.pretrain.pipeline import PretrainCorpusPipeline, audit_pretrain_corpus
-from datasets.pretrain.schema import validate_pretrain_document
+from datasets.pretrain.schema import (
+    build_document_license_metadata,
+    validate_excluded_assets,
+    validate_license_components,
+    validate_pretrain_document,
+)
 from training.pretrain.dataset import build_doc_offset_record
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 REAL_CAND_PATH = os.path.join(PROJECT_ROOT, "datasets", "pretrain", "staging", "candidates.jsonl")
+CAND_1_FIXTURE_PATH = os.path.join(PROJECT_ROOT, "tests", "fixtures", "candidate_1_mixed_license_fixture.json")
 PINNED_LIC_URL = "https://github.com/example/lesson/blob/0123456789abcdef0123456789abcdef01234567/LICENSE.md"
 SAMPLE_TEXT = (
     "Introduction to variables and data types in Python programming for scientific computing. "
@@ -292,6 +298,136 @@ class TestPhase35MixedLicenseMetadata(unittest.TestCase):
         self.assertFalse(policy.is_production_training_authorized())
         self.assertFalse(os.path.exists(os.path.join(PROJECT_ROOT, "models", "pretrain", "tokenizer.json")))
         self.assertFalse(os.path.exists(os.path.join(PROJECT_ROOT, "models", "checkpoints", "experimental")))
+
+    def test_16_share_alike_component_validation_rules(self):
+        # Valid CC-BY-SA-4.0 component with explicit share_alike_required=True
+        valid_sa = [
+            {
+                "component_id": "wiki_prose",
+                "scope": "prose_and_documentation",
+                "license_id": "CC-BY-SA-4.0",
+                "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "source_evidence_url": PINNED_LIC_URL,
+                "attribution_required": True,
+                "attribution_text": "Contributors (CC-BY-SA-4.0).",
+                "notice_text": "",
+                "included_in_training_text": True,
+                "share_alike_required": True,
+            }
+        ]
+        self.assertEqual(validate_license_components(valid_sa), [])
+
+        # Missing share_alike_required must fail
+        missing = copy.deepcopy(valid_sa)
+        del missing[0]["share_alike_required"]
+        errs = validate_license_components(missing)
+        self.assertTrue(any("explicit bool" in e for e in errs), errs)
+
+        # Incorrect False on CC-BY-SA-4.0 must fail
+        wrong_false = copy.deepcopy(valid_sa)
+        wrong_false[0]["share_alike_required"] = False
+        errs = validate_license_components(wrong_false)
+        self.assertTrue(any("requires share_alike_required=True" in e for e in errs), errs)
+
+        # Incorrect True on non-share-alike CC-BY-4.0 and MIT must fail
+        for lic_idx in (0, 1):
+            comps = _valid_components()
+            comps[lic_idx]["share_alike_required"] = True
+            errs = validate_license_components(comps)
+            self.assertTrue(any("must be False" in e for e in errs), errs)
+
+        # Normal CC-BY-4.0 and MIT remain valid
+        self.assertEqual(validate_license_components(_valid_components()), [])
+
+    def test_17_malformed_scope_fails_safely_without_typeerror(self):
+        for bad_scope in ([], {}, None, 123, "unknown_scope_xyz"):
+            comps = _valid_components()
+            comps[0]["scope"] = bad_scope
+            errs = validate_license_components(comps)
+            self.assertTrue(any("scope invalid" in e for e in errs), f"Failed for {bad_scope!r}: {errs}")
+
+    def test_18_excluded_assets_validation_and_no_silent_drop(self):
+        valid_assets = [
+            {
+                "reference": "fig/example-01.svg",
+                "asset_type": "svg_diagram",
+                "included_in_dataset": False,
+                "markdown_reference_and_alt_text_retained": True,
+                "license_verified": False,
+                "note": "Excluded from staged dataset; not independently license-verified.",
+            }
+        ]
+        self.assertEqual(validate_excluded_assets(valid_assets), [])
+
+        for bad_payload in (
+            [],
+            "not-a-list",
+            ["not-a-dict"],
+            [{"reference": "   ", "included_in_dataset": False, "license_verified": False}],
+            [{"reference": "fig/a.svg", "included_in_dataset": True, "license_verified": False}],
+            [{"reference": "fig/a.svg", "included_in_dataset": "no", "license_verified": False}],
+            [{"reference": "fig/a.svg", "included_in_dataset": False, "license_verified": "no"}],
+            [{"reference": "fig/a.svg", "included_in_dataset": False, "license_verified": False, "extra_bad": 1}],
+        ):
+            self.assertTrue(validate_excluded_assets(bad_payload), f"Expected error for {bad_payload!r}")
+            with self.assertRaises(ValueError):
+                build_document_license_metadata({"license_id": "CC-BY-4.0", "excluded_assets": bad_payload})
+
+        # Malformed license_components must also raise ValueError in build_document_license_metadata
+        with self.assertRaises(ValueError):
+            build_document_license_metadata({"license_id": "CC-BY-4.0", "license_components": ["bad"]})
+
+    def test_19_primary_component_license_consistency(self):
+        with tempfile.TemporaryDirectory() as td:
+            pipe = self._make_pipe(td)
+            cand = self._submit_fixture(pipe, "consistency_01", components=_valid_components())
+            # Matching primary CC-BY-4.0 passes
+            ok, errs = validate_pretrain_document(cand, require_approved=False, base_dir=td, require_snapshot=True)
+            self.assertTrue(ok, errs)
+
+            # Conflicting primary Apache-2.0 absent from [CC-BY-4.0, MIT] fails
+            bad = copy.deepcopy(cand)
+            bad["license_id"] = "Apache-2.0"
+            ok, errs = validate_pretrain_document(bad, require_approved=False, base_dir=td, require_snapshot=True)
+            self.assertFalse(ok)
+            self.assertTrue(any("not represented in license_components" in e for e in errs), errs)
+
+    def test_20_clean_ci_candidate_1_metadata_fixture_no_skip(self):
+        self.assertTrue(os.path.isfile(CAND_1_FIXTURE_PATH))
+        with open(CAND_1_FIXTURE_PATH, "r", encoding="utf-8") as f:
+            fx = json.load(f)
+
+        # Must never contain full lesson text or snapshot pointer/bytes
+        self.assertNotIn("text", fx)
+        self.assertNotIn("raw_snapshot_relpath", fx)
+
+        # Exact verified identity, hashes, and pending status
+        self.assertEqual(fx["doc_id"], "oe34c_python_novice_infl_01_intro")
+        self.assertEqual(fx["document_group_id"], "gh_swcarpentry_python-novice-inflammation")
+        self.assertEqual(fx["license_id"], "CC-BY-4.0")
+        self.assertEqual(fx["approval_status"], "PENDING_REVIEW")
+        self.assertEqual(fx["assigned_split"], "unassigned")
+        self.assertIsNone(fx["reviewer"])
+        self.assertFalse(fx["license_evidence"]["human_verified"])
+        self.assertEqual(fx["raw_source_sha256"], "0826d3c4fb99ca0f2bd876c702c12257800d5236dc0c8e61d48f679fcf937ff4")
+        self.assertEqual(fx["normalized_content_sha256"], "13784a77251552c6063a833e978dc68ef485127f1b86e58ab8631fca02919d97")
+
+        # Validated by hardened validators
+        self.assertEqual(validate_license_components(fx["license_components"]), [])
+        self.assertEqual(validate_excluded_assets(fx["excluded_assets"]), [])
+        self.assertEqual([c["license_id"] for c in fx["license_components"]], ["CC-BY-4.0", "MIT"])
+        self.assertEqual(len(fx["excluded_assets"]), 3)
+        self.assertTrue(all(not a["included_in_dataset"] and not a["license_verified"] for a in fx["excluded_assets"]))
+
+        # Self-contained metadata helper succeeds
+        meta = build_document_license_metadata(fx)
+        self.assertEqual(len(meta["license_components"]), 2)
+        self.assertEqual(len(meta["excluded_assets"]), 3)
+
+        # Mutating fixture to invalid state must fail validation
+        tampered = copy.deepcopy(fx)
+        tampered["license_components"][1]["share_alike_required"] = True
+        self.assertTrue(validate_license_components(tampered["license_components"]))
 
 
 if __name__ == "__main__":
