@@ -96,6 +96,48 @@ VALID_LICENSE_VERIFICATION_METHODS = frozenset({
     "human_manual_inspection",
 })
 
+VALID_LICENSE_COMPONENT_SCOPES: FrozenSet[str] = frozenset({
+    "instructional_material",
+    "example_programs_and_code",
+    "prose_and_documentation",
+    "source_code",
+    "reference_data",
+    "excluded_embedded_asset",
+})
+
+NOTICE_REQUIRED_LICENSES: FrozenSet[str] = frozenset({
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "ISC",
+    "PSF-2.0",
+})
+
+COMPONENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+_ALLOWED_LICENSE_COMPONENT_KEYS: FrozenSet[str] = frozenset({
+    "component_id",
+    "scope",
+    "license_id",
+    "license_url",
+    "source_evidence_url",
+    "attribution_required",
+    "attribution_text",
+    "notice_text",
+    "included_in_training_text",
+    "share_alike_required",
+})
+
+_ALLOWED_EXCLUDED_ASSET_KEYS: FrozenSet[str] = frozenset({
+    "reference",
+    "asset_type",
+    "included_in_dataset",
+    "markdown_reference_and_alt_text_retained",
+    "license_verified",
+    "note",
+})
+
 
 def normalize_pretrain_text(text: str) -> str:
     """
@@ -200,6 +242,167 @@ def _verify_snapshot_on_disk(
     return None
 
 
+def validate_license_components(components: Any) -> List[str]:
+    """
+    Validates optional structured `license_components` for mixed-license documents.
+    Fail-closed: rejects empty lists, malformed dicts, unknown keys, duplicate IDs,
+    prohibited/NC/ND/unknown licenses, invalid URIs, and missing required attribution/notice text.
+    """
+    errors: List[str] = []
+    if not isinstance(components, list) or len(components) == 0:
+        return ["'license_components' must be a non-empty list of component objects when provided."]
+
+    seen_ids: Set[str] = set()
+    for idx, comp in enumerate(components):
+        tag = f"license_components[{idx}]"
+        if not isinstance(comp, dict):
+            errors.append(f"{tag} must be a JSON object.")
+            continue
+
+        unknown_keys = sorted(set(comp.keys()) - _ALLOWED_LICENSE_COMPONENT_KEYS)
+        if unknown_keys:
+            errors.append(f"{tag} contains unknown key(s): {unknown_keys}.")
+
+        cid = comp.get("component_id")
+        if not isinstance(cid, str) or not COMPONENT_ID_RE.match(cid):
+            errors.append(f"{tag}.component_id must match {COMPONENT_ID_RE.pattern!r}, got {cid!r}.")
+        elif cid in seen_ids:
+            errors.append(f"{tag}: duplicate component_id '{cid}'.")
+        else:
+            seen_ids.add(cid)
+
+        scope = comp.get("scope")
+        if not isinstance(scope, str) or scope not in VALID_LICENSE_COMPONENT_SCOPES:
+            errors.append(f"{tag}.scope invalid: {scope!r}. Allowed: {sorted(VALID_LICENSE_COMPONENT_SCOPES)}.")
+
+        lic_id = str(comp.get("license_id", "")).strip()
+        if not lic_id:
+            errors.append(f"{tag}.license_id is required.")
+        elif lic_id in PRETRAIN_PROHIBITED_LICENSES or "NC" in lic_id.upper() or "ND" in lic_id.upper():
+            errors.append(f"{tag}.license_id '{lic_id}' is prohibited (NC/ND/proprietary/unknown).")
+        elif lic_id not in PRETRAIN_APPROVED_LICENSES:
+            errors.append(f"{tag}.license_id '{lic_id}' is not in approved licenses.")
+        else:
+            lic_meta = PRETRAIN_APPROVED_LICENSES[lic_id]
+            if "share_alike_required" not in comp or not isinstance(comp["share_alike_required"], bool):
+                errors.append(f"{tag}.share_alike_required must be an explicit bool.")
+            elif lic_meta["share_alike"] and comp["share_alike_required"] is not True:
+                errors.append(f"{tag}.license_id '{lic_id}' requires share_alike_required=True.")
+            elif not lic_meta["share_alike"] and comp["share_alike_required"] is True:
+                errors.append(
+                    f"{tag}.license_id '{lic_id}' does not require share-alike; share_alike_required must be False."
+                )
+
+        lic_url = comp.get("license_url")
+        if not isinstance(lic_url, str) or not _is_valid_uri(lic_url):
+            errors.append(f"{tag}.license_url must be a valid URI string.")
+        ev_url = comp.get("source_evidence_url")
+        if not isinstance(ev_url, str) or not _is_valid_uri(ev_url):
+            errors.append(f"{tag}.source_evidence_url must be a valid URI string.")
+
+        attr_req = comp.get("attribution_required")
+        if not isinstance(attr_req, bool):
+            errors.append(f"{tag}.attribution_required must be bool.")
+        inc_train = comp.get("included_in_training_text")
+        if not isinstance(inc_train, bool):
+            errors.append(f"{tag}.included_in_training_text must be bool.")
+
+        attr_txt = comp.get("attribution_text")
+        if not isinstance(attr_txt, str):
+            errors.append(f"{tag}.attribution_text must be a string.")
+        elif attr_req is True and not attr_txt.strip():
+            errors.append(f"{tag}.attribution_text is required when attribution_required=True.")
+
+        notice_txt = comp.get("notice_text")
+        if not isinstance(notice_txt, str):
+            errors.append(f"{tag}.notice_text must be a string.")
+        elif (
+            lic_id in NOTICE_REQUIRED_LICENSES
+            and inc_train is True
+            and not notice_txt.strip()
+        ):
+            errors.append(f"{tag}.notice_text is required for '{lic_id}' component included in training text.")
+
+    return errors
+
+
+def validate_excluded_assets(excluded_assets: Any) -> List[str]:
+    """
+    Validates optional `excluded_assets` metadata documenting assets referenced in text
+    that are excluded from the staged dataset (e.g., SVG diagrams not ingested/verified).
+    Fail-closed: rejects empty lists, non-dicts, unknown keys, missing reference paths,
+    and invalid boolean flags.
+    """
+    errors: List[str] = []
+    if not isinstance(excluded_assets, list) or len(excluded_assets) == 0:
+        return ["'excluded_assets' must be a non-empty list of asset objects when provided."]
+
+    for idx, asset in enumerate(excluded_assets):
+        tag = f"excluded_assets[{idx}]"
+        if not isinstance(asset, dict):
+            errors.append(f"{tag} must be a JSON object.")
+            continue
+
+        unknown_keys = sorted(set(asset.keys()) - _ALLOWED_EXCLUDED_ASSET_KEYS)
+        if unknown_keys:
+            errors.append(f"{tag} contains unknown key(s): {unknown_keys}.")
+
+        ref = asset.get("reference")
+        if not isinstance(ref, str) or not ref.strip():
+            errors.append(f"{tag}.reference must be a non-empty string path or identifier.")
+
+        inc = asset.get("included_in_dataset")
+        if not isinstance(inc, bool):
+            errors.append(f"{tag}.included_in_dataset must be bool.")
+        elif inc is True:
+            errors.append(f"{tag}.included_in_dataset must be False for excluded_assets entries.")
+
+        lic_ver = asset.get("license_verified")
+        if not isinstance(lic_ver, bool):
+            errors.append(f"{tag}.license_verified must be bool.")
+
+        if "asset_type" in asset and (not isinstance(asset["asset_type"], str) or not asset["asset_type"].strip()):
+            errors.append(f"{tag}.asset_type must be a non-empty string when provided.")
+        if "markdown_reference_and_alt_text_retained" in asset and not isinstance(
+            asset["markdown_reference_and_alt_text_retained"], bool
+        ):
+            errors.append(f"{tag}.markdown_reference_and_alt_text_retained must be bool when provided.")
+        if "note" in asset and not isinstance(asset["note"], str):
+            errors.append(f"{tag}.note must be a string when provided.")
+
+    return errors
+
+
+def build_document_license_metadata(record: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Produces a self-contained license/attribution metadata object suitable for sidecar
+    files such as `doc_offsets.jsonl`, preserving mixed-license provenance independently
+    of the manifest JSONL. Fails closed rather than silently dropping malformed entries.
+    """
+    ev = record.get("license_evidence") if isinstance(record.get("license_evidence"), dict) else {}
+    meta: Dict[str, Any] = {
+        "license_id": record.get("license_id"),
+        "license_url": record.get("license_url"),
+        "attribution_required": bool(record.get("attribution_required", False)),
+        "attribution_text": record.get("attribution_text", ""),
+        "share_alike_required": bool(record.get("share_alike_required", False)),
+        "evidence_url": ev.get("evidence_url"),
+        "verification_method": ev.get("verification_method"),
+        "human_verified": bool(ev.get("human_verified", False)),
+    }
+    if "license_components" in record:
+        comp_errs = validate_license_components(record.get("license_components"))
+        if comp_errs:
+            raise ValueError(f"Invalid license_components metadata: {'; '.join(comp_errs)}")
+        meta["license_components"] = [dict(c) for c in record["license_components"]]
+    if "excluded_assets" in record:
+        asset_errs = validate_excluded_assets(record.get("excluded_assets"))
+        if asset_errs:
+            raise ValueError(f"Invalid excluded_assets metadata: {'; '.join(asset_errs)}")
+        meta["excluded_assets"] = [dict(a) for a in record["excluded_assets"]]
+    return meta
+
+
 def validate_pretrain_document(
     record: Dict[str, Any],
     require_approved: bool = True,
@@ -292,6 +495,40 @@ def validate_pretrain_document(
                 errors.append("Approved documents require license_evidence.human_verified=True after manual review.")
     elif require_approved or require_snapshot:
         errors.append("Missing structured 'license_evidence' object proving source-specific licensing.")
+
+    # Optional structured mixed-license components (backward-compatible when omitted).
+    # Top-level `share_alike_required` represents the aggregate requirement across the
+    # primary license AND every component where `included_in_training_text is True`.
+    if "license_components" in record:
+        comp_errs = validate_license_components(record.get("license_components"))
+        errors.extend(comp_errs)
+        comps = record.get("license_components")
+        if (
+            isinstance(comps, list)
+            and comps
+            and all(isinstance(c, dict) for c in comps)
+        ):
+            if lic_id in PRETRAIN_APPROVED_LICENSES:
+                comp_lic_ids = {str(c.get("license_id", "")).strip() for c in comps}
+                if lic_id not in comp_lic_ids:
+                    errors.append(
+                        f"Primary license_id '{lic_id}' is not represented in license_components {sorted(comp_lic_ids)}."
+                    )
+            included_sa_ids = [
+                str(c.get("component_id", f"index_{i}"))
+                for i, c in enumerate(comps)
+                if c.get("included_in_training_text") is True
+                and c.get("share_alike_required") is True
+            ]
+            if included_sa_ids and record.get("share_alike_required") is not True:
+                errors.append(
+                    "Document-level 'share_alike_required' must be True because included "
+                    f"license_components require share-alike: {included_sa_ids}."
+                )
+
+    # Optional excluded assets metadata (backward-compatible when omitted)
+    if "excluded_assets" in record:
+        errors.extend(validate_excluded_assets(record.get("excluded_assets")))
 
     # Retrieval timestamp
     if not _is_valid_iso8601_utc(str(record.get("retrieval_timestamp_utc", ""))):

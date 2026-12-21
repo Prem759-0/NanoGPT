@@ -1,0 +1,110 @@
+{
+  "doc_id": "oe34c_python_novice_infl_01_intro",
+  "document_group_id": "gh_swcarpentry_python-novice-inflammation",
+  "source_id": "github_swcarpentry_python-novice-inflammation_c3708dae3c",
+  "original_url": "https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/episodes/01-intro.md",
+  "revision_or_version": "commit_c3708dae3c6db02d0a6b59c8edd8548737413aa2",
+  "publisher_or_author": "The Carpentries / Software Carpentry",
+  "license_id": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "license_evidence": {
+    "verification_method": "repo_license_file",
+    "evidence_url": "https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/LICENSE.md",
+    "evidence_excerpt": "Pinned commit c3708dae3c6d LICENSE.md (sha256=0c8fa42d7d71..., spdx=none). Repo-level LICENSE does not certify external dependencies or unattributed third-party snippets.",
+    "retrieved_license_metadata": {
+      "declared_license_id": "CC-BY-4.0",
+      "detected_spdx": null,
+      "license_file_sha256": "0c8fa42d7d7166e5b1127d93f847543dac03cabba94d5ab9f49b546e304098ff",
+      "license_file_url": "https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/LICENSE.md"
+    },
+    "repo_license_disclaimer": "Repository-level license file verified at commit SHA; human must confirm individual file coverage.",
+    "share_alike_review_required": false,
+    "redistribution_permitted": true,
+    "training_permitted": true,
+    "human_verified": false
+  },
+  "attribution_required": true,
+  "attribution_text": "Instructional material derived from work that is Copyright (c) The Carpentries (https://carpentries.org/) — Software Carpentry 'Python Novice Inflammation', episodes/01-intro.md (https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/episodes/01-intro.md), licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Example programs/code snippets licensed under the MIT License (https://opensource.org/license/mit/) per pinned LICENSE.md (https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/LICENSE.md). Changes made: Unicode NFC normalization, LF line-ending conversion, trailing whitespace stripped per line, >=3 blank lines collapsed to 2 (code indentation preserved). Non-endorsement/trademark notice: 'The Carpentries' and 'Software Carpentry' and their logos are registered trademarks of The Carpentries, Inc.; no endorsement implied. Three referenced SVG diagram binaries are excluded from the staged dataset and snapshot (Markdown references and alt text remain; SVG binaries not independently license-verified).",
+  "share_alike_required": false,
+  "retrieval_timestamp_utc": "2026-12-20T15:56:50.560818+00:00",
+  "raw_source_sha256": "0826d3c4fb99ca0f2bd876c702c12257800d5236dc0c8e61d48f679fcf937ff4",
+  "raw_snapshot_sha256": "0826d3c4fb99ca0f2bd876c702c12257800d5236dc0c8e61d48f679fcf937ff4",
+  "normalized_content_sha256": "13784a77251552c6063a833e978dc68ef485127f1b86e58ab8631fca02919d97",
+  "processing_history": [
+    {
+      "step": "immutable_snapshot_and_nfc_normalization",
+      "timestamp_utc": "2026-12-20T15:56:50.561637+00:00",
+      "note": "Persisted raw bytes at 'datasets/pretrain/snapshots/sha256/08/0826d3c4fb99ca0f2bd876c702c12257800d5236dc0c8e61d48f679fcf937ff4.bin' (sha256=0826d3c4fb99...) and normalized text."
+    },
+    {
+      "step": "github_pinned_commit_file_fetch_non_generative",
+      "timestamp_utc": "2026-12-20T15:56:50.560818+00:00",
+      "note": "Fetched exact file 'episodes/01-intro.md' and 'LICENSE.md' at commit c3708dae3c6db02d0a6b59c8edd8548737413aa2."
+    }
+  ],
+  "approval_status": "PENDING_REVIEW",
+  "assigned_split": "unassigned",
+  "reviewer": null,
+  "reviewed_at_utc": null,
+  "review_notes": "",
+  "language": "en",
+  "domain": "computer_science",
+  "char_count": 15555,
+  "utf8_bytes": 15555,
+  "raw_bytes_count": 20250,
+  "is_synthetic": false,
+  "is_dev_fixture": false,
+  "license_components": [
+    {
+      "component_id": "instructional_prose",
+      "scope": "instructional_material",
+      "license_id": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_evidence_url": "https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/LICENSE.md",
+      "attribution_required": true,
+      "attribution_text": "Derived from work that is Copyright (c) The Carpentries (https://carpentries.org/), Software Carpentry episodes/01-intro.md (https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/episodes/01-intro.md), under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Changes made: Unicode NFC normalization, CRLF->LF, trailing whitespace stripped per line, blank-line collapsing. No endorsement implied; 'The Carpentries' and 'Software Carpentry' are registered trademarks of The Carpentries, Inc.",
+      "notice_text": "All Carpentries (Software Carpentry, Data Carpentry, and Library Carpentry) instructional material is made available under the Creative Commons Attribution 4.0 International license. Trademark notice: 'The Carpentries', 'Software Carpentry', 'Data Carpentry', and 'Library Carpentry' and their respective logos are registered trademarks of The Carpentries, Inc.",
+      "included_in_training_text": true,
+      "share_alike_required": false
+    },
+    {
+      "component_id": "example_code",
+      "scope": "example_programs_and_code",
+      "license_id": "MIT",
+      "license_url": "https://opensource.org/license/mit/",
+      "source_evidence_url": "https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/LICENSE.md",
+      "attribution_required": true,
+      "attribution_text": "Example programs and code snippets by The Carpentries / Software Carpentry contributors (https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/episodes/01-intro.md), licensed under the MIT License per pinned LICENSE.md (https://github.com/swcarpentry/python-novice-inflammation/blob/c3708dae3c6db02d0a6b59c8edd8548737413aa2/LICENSE.md).",
+      "notice_text": "Permission is hereby granted, free of charge, to any person obtaining a copy of\nthis software and associated documentation files (the \"Software\"), to deal in\nthe Software without restriction, including without limitation the rights to\nuse, copy, modify, merge, publish, distribute, sublicense, and/or sell copies\nof the Software, and to permit persons to whom the Software is furnished to do\nso, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "included_in_training_text": true,
+      "share_alike_required": false
+    }
+  ],
+  "excluded_assets": [
+    {
+      "reference": "fig/python-sticky-note-variables-01.svg",
+      "asset_type": "svg_diagram",
+      "included_in_dataset": false,
+      "markdown_reference_and_alt_text_retained": true,
+      "license_verified": false,
+      "note": "Internal repository SVG binary excluded from staged dataset and snapshot; not independently license-verified."
+    },
+    {
+      "reference": "fig/python-sticky-note-variables-02.svg",
+      "asset_type": "svg_diagram",
+      "included_in_dataset": false,
+      "markdown_reference_and_alt_text_retained": true,
+      "license_verified": false,
+      "note": "Internal repository SVG binary excluded from staged dataset and snapshot; not independently license-verified."
+    },
+    {
+      "reference": "fig/python-sticky-note-variables-03.svg",
+      "asset_type": "svg_diagram",
+      "included_in_dataset": false,
+      "markdown_reference_and_alt_text_retained": true,
+      "license_verified": false,
+      "note": "Internal repository SVG binary excluded from staged dataset and snapshot; not independently license-verified."
+    }
+  ],
+  "_fixture_note": "Metadata-only deterministic fixture for clean CI testing of Candidate 1 mixed-license schema. Full lesson text and raw snapshot bytes intentionally omitted."
+}
