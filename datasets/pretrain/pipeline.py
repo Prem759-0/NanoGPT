@@ -252,6 +252,8 @@ class PretrainCorpusPipeline:
         extra_processing_steps: Optional[List[Dict[str, str]]] = None,
         raw_bytes: Optional[bytes] = None,
         license_evidence: Optional[Dict[str, Any]] = None,
+        license_components: Optional[List[Dict[str, Any]]] = None,
+        excluded_assets: Optional[List[Dict[str, Any]]] = None,
         is_synthetic: bool = False,
         is_dev_fixture: bool = False,
     ) -> Dict[str, Any]:
@@ -323,6 +325,10 @@ class PretrainCorpusPipeline:
             "is_dev_fixture": bool(is_dev_fixture),
             "text": norm_text,
         }
+        if license_components is not None:
+            candidate["license_components"] = [dict(c) if isinstance(c, dict) else c for c in license_components]
+        if excluded_assets is not None:
+            candidate["excluded_assets"] = [dict(a) if isinstance(a, dict) else a for a in excluded_assets]
 
         ok, errs = validate_pretrain_document(
             candidate,
@@ -531,6 +537,8 @@ def audit_pretrain_corpus(
     """
     validation_errors: List[str] = []
     license_counts: Counter[str] = Counter()
+    license_component_counts: Counter[str] = Counter()
+    docs_with_multi_components = 0
     domain_counts: Counter[str] = Counter()
     language_counts: Counter[str] = Counter()
     split_stats: Dict[str, Dict[str, Any]] = {}
@@ -611,6 +619,13 @@ def audit_pretrain_corpus(
                 seen_all_norm_shas.add(norm_sha)
 
             license_counts[str(rec.get("license_id", "UNKNOWN"))] += 1
+            comps = rec.get("license_components")
+            if isinstance(comps, list) and comps:
+                if len(comps) > 1:
+                    docs_with_multi_components += 1
+                for comp in comps:
+                    if isinstance(comp, dict):
+                        license_component_counts[str(comp.get("license_id", "UNKNOWN"))] += 1
             domain_counts[str(rec.get("domain", "unspecified"))] += 1
             language_counts[str(rec.get("language", "unspecified"))] += 1
 
@@ -634,6 +649,8 @@ def audit_pretrain_corpus(
     # Distinguish metadata merely attached at intake from human-verified license evidence
     # and track share-alike items needing additional legal review.
     pending_count = 0
+    pending_component_counts: Counter[str] = Counter()
+    pending_docs_with_multi_components = 0
     candidates_with_attached_license_evidence = 0
     candidates_with_human_verified_license_evidence = 0
     candidates_requiring_share_alike_review = 0
@@ -641,6 +658,13 @@ def audit_pretrain_corpus(
     pending_domain_counts: Counter[str] = Counter()
     for cand in _iter_jsonl_raw(os.path.join(staging_dir, "candidates.jsonl")):
         pending_count += 1
+        pending_comps = cand.get("license_components")
+        if isinstance(pending_comps, list) and pending_comps:
+            if len(pending_comps) > 1:
+                pending_docs_with_multi_components += 1
+            for comp in pending_comps:
+                if isinstance(comp, dict):
+                    pending_component_counts[str(comp.get("license_id", "UNKNOWN"))] += 1
         pending_lang_counts[str(cand.get("language", "unspecified"))] += 1
         pending_domain_counts[str(cand.get("domain", "unspecified"))] += 1
         ev = cand.get("license_evidence")
@@ -708,6 +732,10 @@ def audit_pretrain_corpus(
         "immutable_snapshots_verified_pct": snapshot_verified_pct,
         "split_breakdown": split_stats,
         "license_distribution": dict(license_counts),
+        "license_component_distribution": dict(license_component_counts),
+        "documents_with_multiple_license_components": docs_with_multi_components,
+        "pending_license_component_distribution": dict(pending_component_counts),
+        "pending_documents_with_multiple_license_components": pending_docs_with_multi_components,
         "domain_distribution": dict(domain_counts),
         "language_distribution": dict(language_counts),
         "exact_duplicates": {

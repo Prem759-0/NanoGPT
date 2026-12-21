@@ -34,6 +34,7 @@ from torch.utils.data import Dataset
 
 from datasets.chat.tokenizer import SovereignTokenizer
 from datasets.pretrain.pipeline import atomic_replace_file, iter_pretrain_manifest
+from datasets.pretrain.schema import build_document_license_metadata
 from training.common.checkpoint import compute_file_sha256
 
 SHARD_SCHEMA_VERSION = "moon_pretrain_mmap_shards_v1"
@@ -55,6 +56,27 @@ def _atomic_write_json(path: str, data: Dict[str, Any]) -> None:
                 os.remove(tmp)
             except OSError:
                 pass
+
+
+def build_doc_offset_record(
+    *,
+    local_doc_idx: int,
+    rec: Dict[str, Any],
+    shard_index: int,
+    shard_token_start: int,
+    token_count: int,
+) -> Dict[str, Any]:
+    """Builds a self-contained `doc_offsets.jsonl` record including license/attribution metadata."""
+    return {
+        "local_doc_idx": local_doc_idx,
+        "doc_id": rec.get("doc_id"),
+        "source_id": rec.get("source_id"),
+        "document_group_id": rec.get("document_group_id"),
+        "shard_index": shard_index,
+        "shard_token_start": shard_token_start,
+        "token_count": token_count,
+        "license_metadata": build_document_license_metadata(rec),
+    }
 
 
 def build_pretrain_shards(
@@ -176,15 +198,13 @@ def build_pretrain_shards(
                 # Record sidecar document offset cleanly directly on disk (O(1) RAM)
                 doc_idx_fh.write(
                     json.dumps(
-                        {
-                            "local_doc_idx": local_doc_idx,
-                            "doc_id": rec.get("doc_id"),
-                            "source_id": rec.get("source_id"),
-                            "document_group_id": rec.get("document_group_id"),
-                            "shard_index": shard_idx,
-                            "shard_token_start": shard_token_count + len(tok_buf),
-                            "token_count": doc_len,
-                        },
+                        build_doc_offset_record(
+                            local_doc_idx=local_doc_idx,
+                            rec=rec,
+                            shard_index=shard_idx,
+                            shard_token_start=shard_token_count + len(tok_buf),
+                            token_count=doc_len,
+                        ),
                         ensure_ascii=False,
                     )
                     + "\n"
