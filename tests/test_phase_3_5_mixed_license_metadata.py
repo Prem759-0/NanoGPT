@@ -429,6 +429,132 @@ class TestPhase35MixedLicenseMetadata(unittest.TestCase):
         tampered["license_components"][1]["share_alike_required"] = True
         self.assertTrue(validate_license_components(tampered["license_components"]))
 
+    def _sa_component(self, *, included: bool = True):
+        return {
+            "component_id": "embedded_wiki_sa",
+            "scope": "reference_data",
+            "license_id": "CC-BY-SA-4.0",
+            "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+            "source_evidence_url": PINNED_LIC_URL,
+            "attribution_required": True,
+            "attribution_text": "Wikimedia contributors (CC-BY-SA-4.0).",
+            "notice_text": "",
+            "included_in_training_text": included,
+            "share_alike_required": True,
+        }
+
+    def test_21_primary_cc_by_with_included_sa_component_requires_toplevel_true(self):
+        with tempfile.TemporaryDirectory() as td:
+            pipe = self._make_pipe(td)
+            comps = [_valid_components()[0], self._sa_component(included=True)]
+            # submit_candidate fails closed when top-level share_alike_required=False contradicts included SA component
+            with self.assertRaises(ValueError) as ctx:
+                self._submit_fixture(pipe, "agg_sa_fail_01", components=comps)
+            self.assertIn("embedded_wiki_sa", str(ctx.exception))
+
+            # Construct valid doc with top-level share_alike_required=True via submit_candidate
+            cand_ok = pipe.submit_candidate(
+                doc_id="agg_sa_ok_01",
+                raw_text=SAMPLE_TEXT,
+                raw_bytes=SAMPLE_TEXT.encode("utf-8"),
+                source_id="src_fixture_lesson",
+                original_url="https://github.com/example/lesson/blob/0123456789abcdef0123456789abcdef01234567/01.md",
+                revision_or_version="commit_0123456789abcdef0123456789abcdef01234567",
+                publisher_or_author="Example Educational Project",
+                license_id="CC-BY-4.0",
+                license_url="https://creativecommons.org/licenses/by/4.0/",
+                attribution_required=True,
+                attribution_text="Example Educational Project (CC-BY-4.0 + CC-BY-SA-4.0).",
+                share_alike_required=True,
+                language="en",
+                domain="computer_science",
+                license_evidence={
+                    "verification_method": "repo_license_file",
+                    "evidence_url": PINNED_LIC_URL,
+                    "evidence_excerpt": "Dual-licensed fixture LICENSE.md.",
+                    "redistribution_permitted": True,
+                    "training_permitted": True,
+                    "human_verified": False,
+                },
+                license_components=comps,
+            )
+            ok, errs = validate_pretrain_document(cand_ok, require_approved=False, base_dir=td, require_snapshot=True)
+            self.assertTrue(ok, errs)
+
+            # Flipping top-level flag to False must fail validate_pretrain_document directly
+            cand_bad = copy.deepcopy(cand_ok)
+            cand_bad["share_alike_required"] = False
+            ok_bad, errs_bad = validate_pretrain_document(cand_bad, require_approved=False, base_dir=td, require_snapshot=True)
+            self.assertFalse(ok_bad)
+            self.assertTrue(any("share_alike_required" in e and "embedded_wiki_sa" in e for e in errs_bad), errs_bad)
+
+    def test_22_excluded_sa_component_does_not_force_toplevel_sa_true(self):
+        with tempfile.TemporaryDirectory() as td:
+            pipe = self._make_pipe(td)
+            comps = [_valid_components()[0], self._sa_component(included=False)]
+            cand = self._submit_fixture(pipe, "excl_sa_ok_01", components=comps)
+            self.assertFalse(cand["share_alike_required"])
+            ok, errs = validate_pretrain_document(cand, require_approved=False, base_dir=td, require_snapshot=True)
+            self.assertTrue(ok, errs)
+
+    def test_23_pending_audit_counts_component_sa_and_warns_on_malformed_components(self):
+        with tempfile.TemporaryDirectory() as td:
+            pipe = self._make_pipe(td)
+            # 1) Valid legacy single-license candidate (no license_components)
+            base_legacy = self._submit_fixture(pipe, "pending_legacy_02", components=None)
+            # 2) Simulate pre-hardening pending rows directly in staging JSONL:
+            #    - SA requirement expressed ONLY in included component (top-level False, evidence False)
+            #    - Malformed non-dict component entry
+            #    - Empty license_components list
+            cand_comp_sa = copy.deepcopy(base_legacy)
+            cand_comp_sa["doc_id"] = "pending_comp_sa_01"
+            cand_comp_sa["license_components"] = [_valid_components()[0], self._sa_component(included=True)]
+            cand_bad = copy.deepcopy(base_legacy)
+            cand_bad["doc_id"] = "pending_malformed_03"
+            cand_bad["license_components"] = [_valid_components()[0], "not-a-dict"]
+            cand_empty = copy.deepcopy(base_legacy)
+            cand_empty["doc_id"] = "pending_empty_04"
+            cand_empty["license_components"] = []
+            with open(pipe.candidates_path, "a", encoding="utf-8", newline="\n") as cf:
+                cf.write(json.dumps(cand_comp_sa) + "\n")
+                cf.write(json.dumps(cand_bad) + "\n")
+                cf.write(json.dumps(cand_empty) + "\n")
+
+            summary = audit_pretrain_corpus(
+                manifests_dir=pipe.manifests_dir,
+                staging_dir=pipe.staging_dir,
+                base_dir=td,
+            )
+            self.assertEqual(summary["pending_review_documents"], 4)
+            # pending_comp_sa_01 must be counted via included component SA
+            self.assertEqual(summary["candidates_requiring_share_alike_review"], 1)
+            self.assertGreaterEqual(summary["pending_license_component_warning_count"], 2)
+            warnings = summary["pending_license_component_warnings"]
+            self.assertTrue(
+                any(w["doc_id"] == "pending_malformed_03" and w["component_index"] == 1 for w in warnings),
+                warnings,
+            )
+            self.assertTrue(
+                any(w["doc_id"] == "pending_empty_04" and w["component_index"] is None for w in warnings),
+                warnings,
+            )
+
+    def test_24_uri_fields_reject_non_string_values(self):
+        for field in ("license_url", "source_evidence_url"):
+            for bad_val in (None, 123, [], {}, "   ", "ftp://bad.example/file"):
+                comps = _valid_components()
+                comps[0][field] = bad_val
+                errs = validate_license_components(comps)
+                self.assertTrue(
+                    any(f".{field} must be a valid URI string" in e for e in errs),
+                    f"Expected error for {field}={bad_val!r}: {errs}",
+                )
+            # Valid HTTP and HTTPS strings pass
+            for good_val in ("https://example.org/license", "http://example.org/license"):
+                comps = _valid_components()
+                comps[0][field] = good_val
+                self.assertEqual(validate_license_components(comps), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -293,10 +293,12 @@ def validate_license_components(components: Any) -> List[str]:
                     f"{tag}.license_id '{lic_id}' does not require share-alike; share_alike_required must be False."
                 )
 
-        if not _is_valid_uri(str(comp.get("license_url", ""))):
-            errors.append(f"{tag}.license_url must be a valid URI.")
-        if not _is_valid_uri(str(comp.get("source_evidence_url", ""))):
-            errors.append(f"{tag}.source_evidence_url must be a valid URI.")
+        lic_url = comp.get("license_url")
+        if not isinstance(lic_url, str) or not _is_valid_uri(lic_url):
+            errors.append(f"{tag}.license_url must be a valid URI string.")
+        ev_url = comp.get("source_evidence_url")
+        if not isinstance(ev_url, str) or not _is_valid_uri(ev_url):
+            errors.append(f"{tag}.source_evidence_url must be a valid URI string.")
 
         attr_req = comp.get("attribution_required")
         if not isinstance(attr_req, bool):
@@ -494,21 +496,34 @@ def validate_pretrain_document(
     elif require_approved or require_snapshot:
         errors.append("Missing structured 'license_evidence' object proving source-specific licensing.")
 
-    # Optional structured mixed-license components (backward-compatible when omitted)
+    # Optional structured mixed-license components (backward-compatible when omitted).
+    # Top-level `share_alike_required` represents the aggregate requirement across the
+    # primary license AND every component where `included_in_training_text is True`.
     if "license_components" in record:
         comp_errs = validate_license_components(record.get("license_components"))
         errors.extend(comp_errs)
         comps = record.get("license_components")
         if (
-            lic_id in PRETRAIN_APPROVED_LICENSES
-            and isinstance(comps, list)
+            isinstance(comps, list)
             and comps
             and all(isinstance(c, dict) for c in comps)
         ):
-            comp_lic_ids = {str(c.get("license_id", "")).strip() for c in comps}
-            if lic_id not in comp_lic_ids:
+            if lic_id in PRETRAIN_APPROVED_LICENSES:
+                comp_lic_ids = {str(c.get("license_id", "")).strip() for c in comps}
+                if lic_id not in comp_lic_ids:
+                    errors.append(
+                        f"Primary license_id '{lic_id}' is not represented in license_components {sorted(comp_lic_ids)}."
+                    )
+            included_sa_ids = [
+                str(c.get("component_id", f"index_{i}"))
+                for i, c in enumerate(comps)
+                if c.get("included_in_training_text") is True
+                and c.get("share_alike_required") is True
+            ]
+            if included_sa_ids and record.get("share_alike_required") is not True:
                 errors.append(
-                    f"Primary license_id '{lic_id}' is not represented in license_components {sorted(comp_lic_ids)}."
+                    "Document-level 'share_alike_required' must be True because included "
+                    f"license_components require share-alike: {included_sa_ids}."
                 )
 
     # Optional excluded assets metadata (backward-compatible when omitted)

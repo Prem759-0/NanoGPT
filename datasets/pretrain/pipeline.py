@@ -22,11 +22,13 @@ from datasets.pretrain.schema import (
     APPROVAL_STATUS_PENDING,
     APPROVAL_STATUS_REJECTED,
     NEAR_DUPLICATE_JACCARD_THRESHOLD,
+    PRETRAIN_APPROVED_LICENSES,
     STAGING_SPLIT,
     VALID_SPLITS,
     compute_normalized_sha256,
     compute_raw_sha256,
     normalize_pretrain_text,
+    validate_license_components,
     validate_pretrain_document,
 )
 
@@ -651,6 +653,7 @@ def audit_pretrain_corpus(
     pending_count = 0
     pending_component_counts: Counter[str] = Counter()
     pending_docs_with_multi_components = 0
+    pending_license_component_warnings: List[Dict[str, Any]] = []
     candidates_with_attached_license_evidence = 0
     candidates_with_human_verified_license_evidence = 0
     candidates_requiring_share_alike_review = 0
@@ -658,13 +661,55 @@ def audit_pretrain_corpus(
     pending_domain_counts: Counter[str] = Counter()
     for cand in _iter_jsonl_raw(os.path.join(staging_dir, "candidates.jsonl")):
         pending_count += 1
-        pending_comps = cand.get("license_components")
-        if isinstance(pending_comps, list) and pending_comps:
-            if len(pending_comps) > 1:
-                pending_docs_with_multi_components += 1
-            for comp in pending_comps:
-                if isinstance(comp, dict):
-                    pending_component_counts[str(comp.get("license_id", "UNKNOWN"))] += 1
+        cand_id = str(cand.get("doc_id", "?"))
+        component_sa_required = False
+        if "license_components" in cand:
+            pending_comps = cand.get("license_components")
+            if not isinstance(pending_comps, list) or len(pending_comps) == 0:
+                pending_license_component_warnings.append(
+                    {
+                        "doc_id": cand_id,
+                        "component_index": None,
+                        "message": "Invalid 'license_components': expected a non-empty list of component objects.",
+                    }
+                )
+            else:
+                if len(pending_comps) > 1:
+                    pending_docs_with_multi_components += 1
+                for comp_idx, comp in enumerate(pending_comps):
+                    if not isinstance(comp, dict):
+                        pending_license_component_warnings.append(
+                            {
+                                "doc_id": cand_id,
+                                "component_index": comp_idx,
+                                "message": f"Malformed license_components[{comp_idx}]: expected a JSON object, got {type(comp).__name__}.",
+                            }
+                        )
+                        continue
+                    comp_lic = str(comp.get("license_id", "UNKNOWN"))
+                    pending_component_counts[comp_lic] += 1
+                    lic_meta = PRETRAIN_APPROVED_LICENSES.get(comp_lic)
+                    if comp.get("included_in_training_text") is True and (
+                        comp.get("share_alike_required") is True
+                        or (lic_meta is not None and bool(lic_meta.get("share_alike")))
+                    ):
+                        component_sa_required = True
+                comp_errs = validate_license_components(pending_comps)
+                for err in comp_errs:
+                    if "expected a JSON object" in err or "must be a JSON object" in err:
+                        continue
+                    idx_match = None
+                    if err.startswith("license_components["):
+                        bracket_end = err.find("]")
+                        if bracket_end > 19 and err[19:bracket_end].isdigit():
+                            idx_match = int(err[19:bracket_end])
+                    pending_license_component_warnings.append(
+                        {
+                            "doc_id": cand_id,
+                            "component_index": idx_match,
+                            "message": err,
+                        }
+                    )
         pending_lang_counts[str(cand.get("language", "unspecified"))] += 1
         pending_domain_counts[str(cand.get("domain", "unspecified"))] += 1
         ev = cand.get("license_evidence")
@@ -673,8 +718,10 @@ def audit_pretrain_corpus(
             candidates_with_attached_license_evidence += 1
             if ev.get("human_verified") is True:
                 candidates_with_human_verified_license_evidence += 1
-        if cand.get("share_alike_required") is True or (
-            isinstance(ev, dict) and ev.get("share_alike_review_required") is True
+        if (
+            cand.get("share_alike_required") is True
+            or (isinstance(ev, dict) and ev.get("share_alike_review_required") is True)
+            or component_sa_required
         ):
             candidates_requiring_share_alike_review += 1
 
@@ -736,6 +783,8 @@ def audit_pretrain_corpus(
         "documents_with_multiple_license_components": docs_with_multi_components,
         "pending_license_component_distribution": dict(pending_component_counts),
         "pending_documents_with_multiple_license_components": pending_docs_with_multi_components,
+        "pending_license_component_warnings": pending_license_component_warnings,
+        "pending_license_component_warning_count": len(pending_license_component_warnings),
         "domain_distribution": dict(domain_counts),
         "language_distribution": dict(language_counts),
         "exact_duplicates": {
